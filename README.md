@@ -2,6 +2,10 @@
 
 <img src="assets/banner.png" alt="Alphex-OS — Lightweight Modern Operating System" width="100%" />
 
+<br />
+
+<img src="https://content.nepsenx.us.ci/public/Alphex-OS-logo.png" alt="Alphex-OS Logo" width="120" />
+
 # Alphex-OS
 
 ### **Modern Productivity. Legacy Hardware. Zero Compromise.**
