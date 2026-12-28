@@ -4,7 +4,7 @@
 
 <br />
 
-<img src="https://content.nepsenx.us.ci/public/Alphex-OS-logo.png" alt="Alphex-OS Logo" width="120" />
+<img src="https://content.nepsenx.us.ci/public/alphex-os-logo.png" alt="Alphex-OS Logo" width="120" />
 
 # Alphex-OS
 
