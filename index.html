@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Alphex-OS — Interactive Web Desktop</title>
+  <style>
+    :root {
+      --bg: #070b14;
+      --surface: rgba(15, 23, 42, 0.88);
+      --surface-solid: #0f172a;
+      --border: rgba(148, 163, 184, 0.22);
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --cyan: #38bdf8;
+      --indigo: #6366f1;
+      --emerald: #10b981;
+      --amber: #f59e0b;
+      --rose: #f43f5e;
+      --radius: 12px;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      font-family: var(--sans); color: var(--text);
+      background:
+        radial-gradient(circle at 18% 20%, rgba(56,189,248,0.16), transparent 42%),
+        radial-gradient(circle at 82% 78%, rgba(99,102,241,0.18), transparent 46%),
+        url("assets/banner.png") center/cover no-repeat,
+        var(--bg);
+      user-select: none;
+    }
+
+    #desktop {
+      position: relative; width: 100%; height: calc(100% - 48px);
+      overflow: hidden;
+    }
+
+    .desktop-icons {
+      position: absolute; top: 18px; left: 18px;
+      display: grid; gap: 14px; z-index: 1;
+    }
+    .d-icon {
+      width: 82px; padding: 10px 6px; border-radius: 10px;
+      text-align: center; cursor: pointer; font-size: 12px;
+      color: var(--text); transition: background 0.15s;
+    }
+    .d-icon:hover { background: rgba(56, 189, 248, 0.14); }
+    .d-icon .glyph { font-size: 26px; display: block; margin-bottom: 4px; }
+
+    .win {
+      position: absolute; min-width: 300px; min-height: 200px;
+      background: var(--surface);
+      backdrop-filter: blur(16px);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+      display: flex; flex-direction: column;
+      overflow: hidden;
+    }
+    .win.hidden { display: none; }
+    .win.active { border-color: rgba(56, 189, 248, 0.55); }
+
+    .win-header {
+      height: 36px; padding: 0 12px;
+      background: rgba(2, 6, 23, 0.65);
+      border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+      cursor: move; font-size: 13px; font-weight: 600;
+    }
+    .win-title { display: flex; align-items: center; gap: 8px; }
+    .win-controls { display: flex; gap: 6px; }
+    .win-btn {
+      width: 24px; height: 22px; border: 0; border-radius: 6px;
+      background: rgba(148, 163, 184, 0.15); color: var(--text);
+      cursor: pointer; font-size: 12px;
+    }
+    .win-btn:hover { background: rgba(148, 163, 184, 0.3); }
+    .win-btn.close:hover { background: var(--rose); color: #fff; }
+
+    .win-body {
+      flex: 1; padding: 12px; overflow: auto;
+      user-select: text; font-size: 13px;
+    }
+
+    /* Code Editor */
+    textarea.editor, textarea.notes {
+      width: 100%; height: 100%; min-height: 230px;
+      background: #020617; color: #bae6fd;
+      border: 1px solid var(--border); border-radius: 8px;
+      padding: 10px; font-family: var(--mono); font-size: 12.5px;
+      line-height: 1.5; resize: none; outline: none;
+    }
+    textarea.notes { font-family: var(--sans); color: var(--text); background: #0b1222; }
+
+    /* Terminal */
+    .term-out {
+      background: #020617; border: 1px solid var(--border);
+      border-radius: 8px; padding: 10px; font-family: var(--mono);
+      font-size: 12px; line-height: 1.5; height: 205px;
+      overflow-y: auto; white-space: pre-wrap; color: #cbd5e1;
+      margin-bottom: 8px;
+    }
+    .term-in-row { display: flex; gap: 8px; align-items: center; font-family: var(--mono); }
+    .term-prompt { color: var(--cyan); font-weight: 700; font-size: 12px; }
+    .term-in {
+      flex: 1; background: #020617; color: #f8fafc;
+      border: 1px solid var(--border); border-radius: 6px;
+      padding: 6px 8px; font-family: var(--mono); font-size: 12px; outline: none;
+    }
+
+    /* ML Governor */
+    .slider-row { margin-bottom: 10px; }
+    .slider-row label {
+      display: flex; justify-content: space-between;
+      font-size: 12px; color: var(--muted); margin-bottom: 4px;
+    }
+    .slider-row input[type="range"] { width: 100%; accent-color: var(--cyan); }
+    .risk-box {
+      margin-top: 10px; padding: 12px; border-radius: 10px;
+      background: #020617; border: 1px solid var(--border);
+    }
+    .risk-bar-bg {
+      height: 10px; border-radius: 99px; background: #1e293b; overflow: hidden; margin: 8px 0;
+    }
+    .risk-bar-fill { height: 100%; width: 20%; background: var(--emerald); transition: width 0.2s, background 0.2s; }
+    .badge {
+      display: inline-block; padding: 3px 8px; border-radius: 99px;
+      font-size: 11px; font-weight: 700; background: rgba(16,185,129,0.2); color: var(--emerald);
+    }
+
+    /* Taskbar */
+    #taskbar {
+      position: fixed; left: 0; right: 0; bottom: 0; height: 48px;
+      background: rgba(2, 6, 23, 0.88);
+      backdrop-filter: blur(18px);
+      border-top: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0 14px; z-index: 9999;
+    }
+    .tb-left, .tb-right { display: flex; align-items: center; gap: 10px; }
+    .start-btn {
+      display: flex; align-items: center; gap: 8px;
+      padding: 6px 12px; border-radius: 8px; border: 1px solid var(--border);
+      background: rgba(56, 189, 248, 0.14); color: #fff;
+      font-weight: 700; font-size: 13px; cursor: pointer;
+    }
+    .start-btn img { width: 20px; height: 20px; border-radius: 4px; }
+    .dock-btn {
+      padding: 6px 10px; border-radius: 8px; border: 1px solid transparent;
+      background: transparent; color: var(--text); font-size: 12.5px; cursor: pointer;
+    }
+    .dock-btn:hover, .dock-btn.open {
+      background: rgba(148, 163, 184, 0.16); border-color: var(--border);
+    }
+    .status-pill {
+      font-size: 11.5px; color: var(--muted);
+      background: rgba(15, 23, 42, 0.9); border: 1px solid var(--border);
+      padding: 4px 10px; border-radius: 99px; font-family: var(--mono);
+    }
+    #clock { font-size: 12px; font-family: var(--mono); color: var(--text); }
+  </style>
+</head>
+<body>
+  <div id="desktop">
+    <div class="desktop-icons">
+      <div class="d-icon" onclick="openWin('win-term')"><span class="glyph">⌘</span>Terminal</div>
+      <div class="d-icon" onclick="openWin('win-gov')"><span class="glyph">🧠</span>ML Governor</div>
+      <div class="d-icon" onclick="openWin('win-code')"><span class="glyph">{ }</span>Code Editor</div>
+      <div class="d-icon" onclick="openWin('win-notes')"><span class="glyph">📄</span>Notes</div>
+    </div>
+
+    <!-- Terminal Window -->
+    <section class="win active" id="win-term" style="top: 38px; left: 130px; width: 490px; height: 320px; z-index: 12;">
+      <div class="win-header" onmousedown="startDrag(event, 'win-term')">
+        <div class="win-title">⌘ Alphex Terminal</div>
+        <div class="win-controls">
+          <button class="win-btn" onclick="toggleWin('win-term')">–</button>
+          <button class="win-btn close" onclick="toggleWin('win-term')">×</button>
+        </div>
+      </div>
+      <div class="win-body">
+        <div class="term-out" id="term-out">Welcome to Alphex-OS Web Desktop (kernel 6.x-lts-alphex-modular)
+Type 'help' to see available commands.</div>
+        <div class="term-in-row">
+          <span class="term-prompt">alphex@os:~$</span>
+          <input class="term-in" id="term-in" type="text" placeholder="help, neofetch, governor, stream..." autofocus />
+        </div>
+      </div>
+    </section>
+
+    <!-- ML Governor Window -->
+    <section class="win" id="win-gov" style="top: 60px; left: 650px; width: 410px; height: 365px; z-index: 11;">
+      <div class="win-header" onmousedown="startDrag(event, 'win-gov')">
+        <div class="win-title">🧠 Tiny ML Governor (48-byte model)</div>
+        <div class="win-controls">
+          <button class="win-btn" onclick="toggleWin('win-gov')">–</button>
+          <button class="win-btn close" onclick="toggleWin('win-gov')">×</button>
+        </div>
+      </div>
+      <div class="win-body">
+        <p style="font-size:12px; color:var(--muted); margin-bottom:10px;">
+          Live logistic-regression pressure predictor (matches <code>engine/alphex_ml_governor.c</code>).
+        </p>
+        <div class="slider-row">
+          <label><span>RAM Used</span><span id="v-ram">0.30</span></label>
+          <input type="range" id="s-ram" min="0" max="1" step="0.01" value="0.30" oninput="updateGov()" />
+        </div>
+        <div class="slider-row">
+          <label><span>PSI Memory Pressure</span><span id="v-psi">0.05</span></label>
+          <input type="range" id="s-psi" min="0" max="1" step="0.01" value="0.05" oninput="updateGov()" />
+        </div>
+        <div class="slider-row">
+          <label><span>CPU Load</span><span id="v-cpu">0.20</span></label>
+          <input type="range" id="s-cpu" min="0" max="1" step="0.01" value="0.20" oninput="updateGov()" />
+        </div>
+        <div class="slider-row">
+          <label><span>Swap / zram Used</span><span id="v-swap">0.00</span></label>
+          <input type="range" id="s-swap" min="0" max="1" step="0.01" value="0.00" oninput="updateGov()" />
+        </div>
+        <div class="risk-box">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <strong>Predicted Risk: <span id="gov-risk">0.041</span></strong>
+            <span class="badge" id="gov-badge">NORMAL</span>
+          </div>
+          <div class="risk-bar-bg"><div class="risk-bar-fill" id="gov-bar"></div></div>
+          <div style="font-size:12px; color:var(--muted);" id="gov-action">No throttling required.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Code Editor Window -->
+    <section class="win hidden" id="win-code" style="top: 120px; left: 220px; width: 470px; height: 320px; z-index: 10;">
+      <div class="win-header" onmousedown="startDrag(event, 'win-code')">
+        <div class="win-title">{ } Alphex Code — 02-memory-efficiency.config</div>
+        <div class="win-controls">
+          <button class="win-btn" onclick="toggleWin('win-code')">–</button>
+          <button class="win-btn close" onclick="toggleWin('win-code')">×</button>
+        </div>
+      </div>
+      <div class="win-body">
+        <textarea class="editor"># Alphex-Kernel Part 2: Memory Engine
+CONFIG_LRU_GEN=y
+CONFIG_LRU_GEN_ENABLED=y
+CONFIG_ZRAM=m
+CONFIG_ZRAM_DEF_COMP_ZSTD=y
+CONFIG_ZSWAP=y
+CONFIG_PSI=y
+CONFIG_KSM=y
+CONFIG_TRANSPARENT_HUGEPAGE_MADVISE=y</textarea>
+      </div>
+    </section>
+
+    <!-- Notes Window -->
+    <section class="win hidden" id="win-notes" style="top: 140px; left: 320px; width: 420px; height: 300px; z-index: 9;">
+      <div class="win-header" onmousedown="startDrag(event, 'win-notes')">
+        <div class="win-title">📄 Alphex Notes</div>
+        <div class="win-controls">
+          <button class="win-btn" onclick="toggleWin('win-notes')">–</button>
+          <button class="win-btn close" onclick="toggleWin('win-notes')">×</button>
+        </div>
+      </div>
+      <div class="win-body">
+        <textarea class="notes">Alphex-OS Goals
+- Modern productivity on legacy hardware
+- Modular 7-part Linux LTS kernel blueprint
+- Out-of-core streaming engine (C & Python)
+- 48-byte Tiny ML resource governor
+- KSPP-inspired defense-in-depth hardening</textarea>
+      </div>
+    </section>
+  </div>
+
+  <footer id="taskbar">
+    <div class="tb-left">
+      <button class="start-btn" onclick="openWin('win-term')">
+        <img src="https://content.nepsenx.us.ci/public/alphex-os-logo.png" alt="Logo" />
+        Alphex-OS
+      </button>
+      <button class="dock-btn open" onclick="openWin('win-term')">Terminal</button>
+      <button class="dock-btn open" onclick="openWin('win-gov')">ML Governor</button>
+      <button class="dock-btn" onclick="openWin('win-code')">Code</button>
+      <button class="dock-btn" onclick="openWin('win-notes')">Notes</button>
+    </div>
+    <div class="tb-right">
+      <span class="status-pill" id="tb-ram">RAM 30% · zram ZSTD</span>
+      <span id="clock">--:--</span>
+    </div>
+  </footer>
+
+  <script>
+    let topZ = 20;
+    function focusWin(id) {
+      document.querySelectorAll('.win').forEach(w => w.classList.remove('active'));
+      const el = document.getElementById(id);
+      if (el) { el.style.zIndex = ++topZ; el.classList.add('active'); }
+    }
+    function openWin(id) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.classList.remove('hidden');
+      focusWin(id);
+    }
+    function toggleWin(id) {
+      const el = document.getElementById(id);
+      if (el) el.classList.toggle('hidden');
+    }
+
+    let dragState = null;
+    function startDrag(e, id) {
+      if (e.target.classList.contains('win-btn')) return;
+      const el = document.getElementById(id);
+      focusWin(id);
+      dragState = { el, ox: e.clientX - el.offsetLeft, oy: e.clientY - el.offsetTop };
+    }
+    window.addEventListener('mousemove', e => {
+      if (!dragState) return;
+      dragState.el.style.left = Math.max(0, e.clientX - dragState.ox) + 'px';
+      dragState.el.style.top = Math.max(0, e.clientY - dragState.oy) + 'px';
+    });
+    window.addEventListener('mouseup', () => { dragState = null; });
+
+    function sigmoid(z) {
+      if (z < -30) return 0;
+      if (z > 30) return 1;
+      return 1 / (1 + Math.exp(-z));
+    }
+    function updateGov() {
+      const ram = parseFloat(document.getElementById('s-ram').value);
+      const psi = parseFloat(document.getElementById('s-psi').value);
+      const cpu = parseFloat(document.getElementById('s-cpu').value);
+      const swap = parseFloat(document.getElementById('s-swap').value);
+      document.getElementById('v-ram').textContent = ram.toFixed(2);
+      document.getElementById('v-psi').textContent = psi.toFixed(2);
+      document.getElementById('v-cpu').textContent = cpu.toFixed(2);
+      document.getElementById('v-swap').textContent = swap.toFixed(2);
+      document.getElementById('tb-ram').textContent = `RAM ${Math.round(ram * 100)}% · zram ZSTD`;
+
+      const risk = sigmoid(-4.0 + 3.2 * ram + 3.8 * psi + 1.1 * cpu + 2.0 * swap);
+      document.getElementById('gov-risk').textContent = risk.toFixed(3);
+      const bar = document.getElementById('gov-bar');
+      const badge = document.getElementById('gov-badge');
+      const action = document.getElementById('gov-action');
+      bar.style.width = Math.round(risk * 100) + '%';
+
+      if (risk >= 0.85) {
+        bar.style.background = '#f43f5e';
+        badge.textContent = 'EMERGENCY_SUSPEND';
+        badge.style.color = '#f43f5e';
+        badge.style.background = 'rgba(244,63,94,0.2)';
+        action.textContent = 'Action: Freeze idle background tasks immediately.';
+      } else if (risk >= 0.65) {
+        bar.style.background = '#f59e0b';
+        badge.textContent = 'RECLAIM_CACHE';
+        badge.style.color = '#f59e0b';
+        badge.style.background = 'rgba(245,158,11,0.2)';
+        action.textContent = 'Action: Drop pagecache and push cold pages to zram.';
+      } else if (risk >= 0.40) {
+        bar.style.background = '#38bdf8';
+        badge.textContent = 'THROTTLE_BG';
+        badge.style.color = '#38bdf8';
+        badge.style.background = 'rgba(56,189,248,0.2)';
+        action.textContent = 'Action: Lower background cgroup cpu.weight.';
+      } else {
+        bar.style.background = '#10b981';
+        badge.textContent = 'NORMAL';
+        badge.style.color = '#10b981';
+        badge.style.background = 'rgba(16,185,129,0.2)';
+        action.textContent = 'No throttling required.';
+      }
+    }
+
+    const termOut = document.getElementById('term-out');
+    const termIn = document.getElementById('term-in');
+    const cmds = {
+      help: 'Commands: help, neofetch, ls, uname, governor, stream, clear',
+      uname: 'Alphex-OS (Linux LTS modular 7-part blueprint, x86_64)',
+      ls: 'README.md  index.html  assets/  kernel/  engine/  .github/',
+      governor: 'Opening Tiny ML Resource Governor (48-byte model)...',
+      stream: 'Out-of-Core Streaming Engine: 64.00 MiB model | 32.00 KiB buffer | 0.0266s (C PoC)',
+      neofetch: `   ___   __       __
+  / _ | / /__ ___/ /  ___ __ __
+ / __ |/ / _ \\ _ \\/ _ \\ \\ /
+/_/ |_/_/ .__/\\___/_//_/_\\_\\  OS
+       /_/
+Kernel  : Alphex-Kernel (7 modular parts, KSPP hardened)
+Memory  : MGLRU + zram (zstd) + PSI
+Engine  : alphex_stream.c + alphex_ml_governor.c (48B)`
+    };
+    termIn.addEventListener('keydown', e => {
+      if (e.key !== 'Enter') return;
+      const cmd = termIn.value.trim();
+      termIn.value = '';
+      if (!cmd) return;
+      if (cmd === 'clear') { termOut.textContent = ''; return; }
+      const out = cmds[cmd] || `alphex: command not found: ${cmd}`;
+      termOut.textContent += `\nalphex@os:~$ ${cmd}\n${out}`;
+      termOut.scrollTop = termOut.scrollHeight;
+      if (cmd === 'governor') openWin('win-gov');
+    });
+
+    function tick() {
+      const d = new Date();
+      document.getElementById('clock').textContent =
+        d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    }
+    tick(); setInterval(tick, 10000); updateGov();
+  </script>
+</body>
+</html>
