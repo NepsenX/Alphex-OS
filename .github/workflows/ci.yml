@@ -1,0 +1,33 @@
+name: Alphex-OS CI
+
+on:
+  push:
+    branches: [ main, "arena/**" ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify Alphex-Kernel build blueprint (dry-run)
+        run: |
+          chmod +x kernel/scripts/build-alphex-kernel.sh
+          ./kernel/scripts/build-alphex-kernel.sh --dry-run
+
+      - name: Build and run C Out-of-Core Streaming Engine
+        run: |
+          gcc -O3 -Wall -Wextra engine/alphex_stream.c -o /tmp/alphex_stream
+          /tmp/alphex_stream 256 16 16
+
+      - name: Build and run C Tiny ML Resource Governor
+        run: |
+          gcc -O3 -Wall -Wextra engine/alphex_ml_governor.c -lm -o /tmp/alphex_ml_governor
+          /tmp/alphex_ml_governor
+
+      - name: Run Python Out-of-Core Streaming reference demo
+        run: |
+          python3 engine/alphex_stream.py --dim 128 --layers 8 --tile-rows 16
