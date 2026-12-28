@@ -1,152 +1,194 @@
 <div align="center">
 
-# ⚡ Alphex-OS
+<img src="assets/banner.png" alt="Alphex-OS — Lightweight Modern Operating System" width="100%" />
 
-**Running modern productivity tools on legacy and ultra-low-spec devices.**
+# Alphex-OS
 
-*Breathe new life into aging laptops, budget netbooks, and resource-constrained machines — without giving up the code editors, browsers, and office tools you rely on.*
+### **Modern Productivity. Legacy Hardware. Zero Compromise.**
+
+*An efficiency-first operating system engineered to run today's code editors, web browsers, and office workflows smoothly on aging laptops, budget netbooks, and ultra-low-spec devices.*
 
 <p>
-  <a href="https://github.com/NepsenX/Alphex-OS/stargazers"><img src="https://img.shields.io/github/stars/NepsenX/Alphex-OS?style=for-the-badge&color=58a6ff" alt="GitHub Stars" /></a>
-  <a href="https://github.com/NepsenX/Alphex-OS/network/members"><img src="https://img.shields.io/github/forks/NepsenX/Alphex-OS?style=for-the-badge&color=3fb950" alt="GitHub Forks" /></a>
-  <a href="https://github.com/NepsenX/Alphex-OS/issues"><img src="https://img.shields.io/github/issues/NepsenX/Alphex-OS?style=for-the-badge&color=d29922" alt="Open Issues" /></a>
-  <img src="https://img.shields.io/badge/Status-Early%20Development-purple?style=for-the-badge" alt="Status: Early Development" />
+  <a href="https://github.com/NepsenX/Alphex-OS/stargazers"><img src="https://img.shields.io/github/stars/NepsenX/Alphex-OS?style=for-the-badge&color=38BDF8&labelColor=0F172A" alt="GitHub Stars" /></a>
+  <a href="https://github.com/NepsenX/Alphex-OS/network/members"><img src="https://img.shields.io/github/forks/NepsenX/Alphex-OS?style=for-the-badge&color=6366F1&labelColor=0F172A" alt="GitHub Forks" /></a>
+  <a href="https://github.com/NepsenX/Alphex-OS/issues"><img src="https://img.shields.io/github/issues/NepsenX/Alphex-OS?style=for-the-badge&color=F59E0B&labelColor=0F172A" alt="Open Issues" /></a>
+  <img src="https://img.shields.io/badge/Stage-Early%20Development-10B981?style=for-the-badge&labelColor=0F172A" alt="Stage: Early Development" />
 </p>
 
-[Vision](#-why-alphex-os) •
-[Design Pillars](#-design-pillars) •
-[Target Stack](#-planned-productivity-stack) •
-[Roadmap](#-roadmap) •
-[Contributing](#-contributing) •
-[FAQ](#-faq)
+<p>
+  <a href="#-overview">Overview</a> •
+  <a href="#-workspace-concept">Workspace Concept</a> •
+  <a href="#-core-pillars">Core Pillars</a> •
+  <a href="#-architecture">Architecture</a> •
+  <a href="#-productivity-stack">Productivity Stack</a> •
+  <a href="#-target-hardware">Target Hardware</a> •
+  <a href="#-roadmap">Roadmap</a> •
+  <a href="#-contributing">Contributing</a>
+</p>
 
 </div>
 
 ---
 
 > [!NOTE]
-> **Project Status:** Alphex-OS is currently in its **initial planning and design stage**. No ISO or binary releases are available yet. Star or watch this repository to follow progress, or open an issue to help shape the architecture.
+> **Development Status:** **Alphex-OS** is currently in its **early architecture and design phase**. No public ISO or binary release is available yet. Star or watch this repository to receive updates as milestones land, or open an issue to collaborate on the specification.
 
 ---
 
-## 💡 Why Alphex-OS?
+## 🎯 Overview
 
-Millions of otherwise functional laptops and desktops end up unused or discarded every year simply because modern operating systems demand more RAM, CPU cores, and disk speed than they can offer. At the same time, students, developers, and everyday users in resource-constrained environments still need **modern, capable software** — not outdated tools from a decade ago.
+Modern operating systems continue to raise hardware requirements faster than many organizations, schools, and individuals can replace their devices. Perfectly functional machines are sidelined simply because background bloat consumes memory and CPU cycles meant for real work.
 
-**Alphex-OS** sets out to bridge that gap:
+**Alphex-OS** solves that problem by rethinking the desktop stack from the ground up for **maximum utility per megabyte**:
 
-- **♻️ Fight e-waste:** Extend the usable lifespan of legacy hardware instead of replacing it.
-- **🚀 Modern workflows on old silicon:** Focus on running today's essential tools — code editors, web browsers, and office suites — smoothly on limited resources.
-- **🧠 Radical efficiency:** Every megabyte of RAM and every background cycle should serve the user, not bloat.
-- **🌍 Accessibility first:** Make productive computing more affordable and accessible for everyone.
-
----
-
-## 🧱 Design Pillars
-
-| Pillar | Philosophy |
-| :--- | :--- |
-| **Featherweight Base** | Strip away unnecessary daemons, animations, and background telemetry so the OS itself uses minimal memory at idle. |
-| **Smart Memory Management** | Explore aggressive yet responsive memory strategies (compressed swap / `zram`, low-latency scheduling, process suspension) to keep foreground apps snappy. |
-| **Curated Productivity Stack** | Pre-configure fast, lightweight alternatives that stay compatible with modern file formats and web standards. |
-| **Fast Boot & Low I/O** | Optimize startup services and filesystem behavior so older HDDs and slow eMMC storage remain responsive. |
-| **Clean, Focused UX** | Provide a distraction-free, intuitive desktop experience that feels modern without heavy GPU compositing. |
+- **Lower Total Cost of Ownership** — Extend the productive lifecycle of existing fleets instead of forcing premature hardware upgrades.
+- **Sustainable Computing** — Reduce electronic waste by keeping older laptops, labs, and workstations in active service.
+- **Modern Tooling Without the Bloat** — Deliver contemporary code editing, web browsing, and document workflows on constrained silicon.
+- **Global Accessibility** — Empower students, developers, and teams in resource-constrained environments with fast, reliable software.
 
 ---
 
-## 🧭 Conceptual Architecture
+## 💻 Workspace Concept
+
+<div align="center">
+  <img src="assets/workspace-preview.png" alt="Alphex-OS Conceptual Workspace Preview" width="100%" />
+  <br />
+  <sub><em>Illustrative product concept showing Alphex-OS's vision: a distraction-free workspace running code editing, web browsing, and document workflows side by side on legacy hardware.</em></sub>
+</div>
+
+---
+
+## 🏛️ Core Pillars
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>🪶 Featherweight System Core</h3>
+      <p>Eliminate unnecessary background daemons, heavy compositing, and telemetry so idle memory footprint stays minimal and system resources remain dedicated to active apps.</p>
+    </td>
+    <td width="50%" valign="top">
+      <h3>🧠 Intelligent Memory Management</h3>
+      <p>Pair compressed in-memory swap (<code>zram</code>), responsive process scheduling, and smart tab/app suspension to keep multitasking fluid on 1–4 GB RAM devices.</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>⚡ Fast Boot & Low-I/O Design</h3>
+      <p>Optimize startup paths and disk activity so older spinning HDDs and budget eMMC storage deliver snappy wake, launch, and file operations.</p>
+    </td>
+    <td width="50%" valign="top">
+      <h3>🎨 Modern, Focused UX</h3>
+      <p>Clean dark-first visual clarity with intuitive window management — engineered to feel contemporary without requiring a dedicated GPU.</p>
+    </td>
+  </tr>
+</table>
+
+---
+
+## 🏗️ Architecture
 
 ```mermaid
 flowchart TB
-    A[Legacy / Ultra-Low-Spec Hardware] --> B[Minimal Kernel & Drivers]
-    B --> C[Lean System Layer<br/>Low-overhead init · zram · Power/CPU tuning]
-    C --> D[Lightweight Display Environment<br/>Minimal WM / Desktop Shell]
-    D --> E[Curated Productivity Suite]
-    E --> E1[Code Editors]
-    E --> E2[Web Browsers]
-    E --> E3[Office Alternatives]
-    E --> E4[Terminal & CLI Tools]
+    HW["Legacy & Ultra-Low-Spec Hardware<br/>(x86_64 · 1–8 GB RAM · HDD / eMMC / SSD)"]
+    K["Minimal Kernel & Driver Layer<br/>Hardware support with lean memory profile"]
+    SYS["Optimized System Services<br/>Low-overhead init · zram · Power & I/O tuning"]
+    DE["Lightweight Desktop Environment<br/>Clean tiling/floating WM · Minimal compositing"]
+    APP1["Code Editors<br/>IDE & Terminal-first"]
+    APP2["Web Browsers<br/>Low-RAM Profiles"]
+    APP3["Office Suite<br/>Docs · Sheets · PDF"]
+    APP4["Dev & CLI Tools<br/>Shell · Git · Utils"]
+
+    HW --> K --> SYS --> DE
+    DE --> APP1
+    DE --> APP2
+    DE --> APP3
+    DE --> APP4
 ```
 
 ---
 
-## 🧰 Planned Productivity Stack
+## 🧰 Productivity Stack
 
-Alphex-OS aims to evaluate and curate tools that balance **low resource usage** with **modern capabilities**. Final selections will be guided by real-world testing on target hardware:
+Alphex-OS is evaluating lightweight, actively maintained applications that preserve compatibility with modern formats and workflows. Final bundled selections will be validated through testing on target hardware:
 
-| Category | Focus | Example Directions Under Consideration |
+| Domain | Design Goal | Candidate Directions |
 | :--- | :--- | :--- |
-| **Code Editors** | Fast startup, syntax highlighting, Git & LSP support | Lightweight GUI editors, terminal-first editors (`Neovim`, `Micro`, `Geany`), trimmed VS Code alternatives |
-| **Web Browsers** | Modern web standards with low tab memory footprint | Lightweight Chromium/Firefox builds, aggressive tab-discarding profiles, minimal/text-friendly browsers |
-| **Office Alternatives** | Read/write `.docx`, `.xlsx`, `.pptx`, and `.pdf` | Lightweight document editors, spreadsheet tools, Markdown-first note-taking |
-| **Terminal & Dev Tools** | Instant shell access and essential build utilities | Fast terminal emulators, `tmux`, modern lightweight CLI tools |
-| **System Utilities** | Simple file, network, and archive management | Minimal GUI file manager, lightweight media & PDF viewers |
+| **Code Editors** | Fast launch, syntax highlighting, Git & LSP support | Lightweight GUI editors, terminal-first editors (`Neovim`, `Micro`, `Geany`), trimmed code editor builds |
+| **Web Browsers** | Modern web standards with aggressive memory control | Tuned lightweight Chromium/Firefox profiles, automatic tab discarding, low-footprint alternatives |
+| **Office Alternatives** | Full compatibility with `.docx`, `.xlsx`, `.pptx`, `.pdf` | Lightweight document & spreadsheet editors, fast PDF viewers, Markdown-first note-taking |
+| **Terminal & Dev Tools** | Instant shell startup and essential engineering tools | Low-latency terminal emulators, `tmux`, modern lightweight CLI utilities |
+| **System Utilities** | Simple, reliable everyday management | Minimal file manager, lightweight media viewer, straightforward network & power settings |
 
 ---
 
-## 🖥️ Target Hardware Profiles
+## 🖥️ Target Hardware
 
-These are the **aspirational hardware tiers** Alphex-OS is being designed around:
+These tiers represent the **aspirational hardware profiles** guiding Alphex-OS's engineering decisions:
 
-| Tier | Example Specs | Intended Use Case |
+| Tier | Typical Specifications | Primary Workload |
 | :--- | :--- | :--- |
-| **Ultra-Low-Spec** | Single/Dual-core CPU, 1–2 GB RAM, 16–32 GB eMMC/HDD | Browsing, note-taking, light scripting, office documents |
-| **Legacy Everyday** | Dual-core CPU, 2–4 GB RAM, 500 GB HDD or older SSD | Multi-tab research, code editing, full office workflows |
-| **Revival Workstation** | Older quad-core CPU, 4–8 GB RAM, SSD | Smooth modern development and heavier multitasking |
+| **Ultra-Low-Spec** | Single/Dual-core CPU · 1–2 GB RAM · 16–32 GB eMMC/HDD | Browsing, note-taking, light scripting, office documents |
+| **Legacy Everyday** | Dual-core CPU · 2–4 GB RAM · 500 GB HDD or older SSD | Multi-tab research, code editing, full office workflows |
+| **Revival Workstation** | Older quad-core CPU · 4–8 GB RAM · SSD | Smooth modern software development and multitasking |
 
 ---
 
 ## 🗺️ Roadmap
 
-- [ ] **Phase 1 — Foundation & Architecture**
-  - [ ] Define base system choice and kernel strategy
-  - [ ] Finalize target hardware matrix and test suite
-  - [ ] Document memory & startup optimization guidelines
+- [ ] **Phase 1 — Architecture & Specification**
+  - [ ] Select base operating system and kernel strategy
+  - [ ] Finalize target hardware compatibility matrix
+  - [ ] Publish memory, I/O, and startup optimization standards
 - [ ] **Phase 2 — Core Prototype**
-  - [ ] Build minimal bootable environment
-  - [ ] Integrate lightweight desktop shell / window manager
-  - [ ] Implement baseline `zram` and service trimming
-- [ ] **Phase 3 — Productivity Stack & Tuning**
-  - [ ] Curate and pre-configure editors, browsers, and office apps
+  - [ ] Deliver minimal bootable image
+  - [ ] Integrate lightweight desktop shell and window manager
+  - [ ] Enable baseline `zram` and background service trimming
+- [ ] **Phase 3 — Productivity Suite & Tuning**
+  - [ ] Curate and pre-configure editors, browsers, and office tools
   - [ ] Profile RAM, CPU, and I/O under real-world workloads
-  - [ ] Refine out-of-the-box developer and student experience
-- [ ] **Phase 4 — Community Testing & Release**
-  - [ ] Publish reproducible build scripts & ISO images
-  - [ ] Gather compatibility reports across legacy hardware
+  - [ ] Polish first-run experience for students, developers, and teams
+- [ ] **Phase 4 — Testing & Public Release**
+  - [ ] Publish reproducible build scripts and downloadable ISO images
+  - [ ] Validate across community-reported legacy hardware
   - [ ] Ship first public alpha release
 
 ---
 
 ## 🤝 Contributing
 
-Because Alphex-OS is just getting started, **now is the best time to help shape it!**
+Alphex-OS is at an exciting early stage where feedback directly shapes the platform:
 
-Ways you can contribute:
-1. **Share ideas & feedback** — Open an [issue](https://github.com/NepsenX/Alphex-OS/issues) to propose base distributions, lightweight apps, or optimization techniques.
-2. **Submit hardware profiles** — Tell us about the legacy machines you'd like Alphex-OS to support.
-3. **Help with documentation** — Improve specs, design docs, and contributor guides.
-4. **Stay tuned for code & build scripts** — As the prototype takes shape, pull requests for configs, tooling, and testing will be warmly welcomed.
+1. **Propose Architecture & Tooling** — Open an [issue](https://github.com/NepsenX/Alphex-OS/issues) to discuss base distributions, lightweight apps, or tuning techniques.
+2. **Share Hardware Profiles** — Document legacy devices you would like Alphex-OS to support and test on.
+3. **Improve Documentation** — Help refine technical specs, diagrams, and contributor guides.
+4. **Collaborate on Builds** — Once prototype scripts land, pull requests for tooling, packaging, and testing will be warmly welcomed.
 
 ---
 
 ## ❓ FAQ
 
 <details>
-<summary><b>Is there an ISO I can download and install today?</b></summary>
+<summary><b>Is Alphex-OS available to download today?</b></summary>
 <br />
-Not yet. Alphex-OS is currently in its early planning phase. Watch or star the repository to be notified when the first prototype builds are published.
+Not yet. The project is currently in its early planning and design phase. Star or watch this repository to follow progress toward the first alpha release.
 </details>
 
 <details>
-<summary><b>What base operating system will Alphex-OS use?</b></summary>
+<summary><b>Which base operating system will Alphex-OS build on?</b></summary>
 <br />
-The base system has not been finalized yet. Lightweight Linux foundations are the primary focus, and community input is welcome in the issues tab.
+The base distribution has not been finalized yet. Lightweight, well-supported Linux foundations are under evaluation, and community input is welcome via GitHub Issues.
 </details>
 
 <details>
-<summary><b>Will Alphex-OS support older 32-bit hardware?</b></summary>
+<summary><b>Is the workspace preview image an actual screenshot?</b></summary>
 <br />
-64-bit legacy hardware is the primary target for modern browser and editor compatibility, though options for ultra-old hardware can be discussed as the architecture solidifies.
+No — it is an illustrative concept visualization representing the intended user experience and minimalist design direction for Alphex-OS.
+</details>
+
+<details>
+<summary><b>How can I inquire about partnerships or commercial collaboration?</b></summary>
+<br />
+Please reach out to the maintainer via <a href="https://github.com/NepsenX">@NepsenX</a> or open an issue for project discussions.
 </details>
 
 ---
@@ -157,12 +199,14 @@ Created and maintained by **[@NepsenX](https://github.com/NepsenX)**.
 
 ## 📄 License
 
-A formal license has not yet been added to this repository. Please contact the maintainer or check back once an official license file is published.
+A formal license has not yet been published for this repository. Please contact the maintainer before commercial redistribution or derivative use until an official `LICENSE` file is added.
 
 ---
 
 <div align="center">
 
-If you believe great software shouldn't require brand-new hardware, consider giving **Alphex-OS** a ⭐!
+**Built for longevity. Engineered for speed. Designed for everyone.**
+
+If you believe modern productivity shouldn't require brand-new hardware, consider giving **Alphex-OS** a ⭐.
 
 </div>
