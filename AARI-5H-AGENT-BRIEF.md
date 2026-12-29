@@ -49,6 +49,17 @@ The 128 MB RAM limit still matters. DSA must divide workloads into bounded segme
 
 AARI uses no GPU. Every model and inference path in this mission must have a CPU-only route.
 
+
+## Dual DSA control model
+
+Alphex uses **2DSA (Dual DSA)**, and AARI's ML intelligence guides both engines:
+
+- **DSA-1 — Data Science & Algorithms:** validates telemetry, cleans and normalizes data, performs statistical analysis, discovers patterns, engineers features, and evaluates/selects models and algorithms.
+- **DSA-2 — Dynamic Segmentation Algorithm:** consumes ML resource estimates to split workloads into bounded segments, order/schedule them, checkpoint verified output, and resume safely.
+- **ML control:** ML guides DSA-1's analysis/model choices and provides CPU/RAM demand predictions to DSA-2. Hard OS policy, the 128 MB RAM ceiling, and the host's maximum available CPU policy always override ML decisions. No GPU is used.
+
+This five-hour mission only builds AARI-RDP-01, the compact CPU/RAM demand predictor used by both DSA engines. It does not implement both DSA engines themselves.
+
 ## What the first model must predict
 
 Name the model:
@@ -135,8 +146,8 @@ Follow these phases in order. They are time blocks inside ONE continuous task wh
    - what AARI is;
    - what DSA needs from the model;
    - why CPU demand and memory demand are the first predictions;
-   - what 20 MiB RAM means;
-   - why 0.1 CPU is the minimum starting allocation, not a maximum cap;
+   - what the 128 MB maximum AARI RAM budget means;
+   - why CPU may scale up to the maximum capacity permitted by the host/device, with no fixed 0.1-CPU cap;
    - why GPU use is prohibited for this model;
    - what counts as real versus synthetic data.
 5. Define a single prediction horizon. Prefer the next time window available in the data. If the datasets have different sampling periods, keep their source intervals separate or convert them with a documented method.
@@ -468,7 +479,7 @@ Explain the exact model type, inputs, output targets, training split, validation
 Show CPU and memory MAE/RMSE next to the simple baseline. Include test sample counts and limitations.
 
 ## Export and footprint
-State whether C export worked, model/binary size, prediction latency, measured peak RSS, CPU usage, test environment and whether the 20 MiB target was actually tested.
+State whether C export worked, model/binary size, prediction latency, measured peak RSS, CPU usage, test environment and whether the 128 MB RAM target was actually tested.
 
 ## Limitations
 List missing telemetry fields, licensing uncertainty, data bias, distribution shift and anything not tested.
