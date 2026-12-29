@@ -2,7 +2,7 @@
 
 <img src="assets/banner.png" alt="Alphex-OS" width="100%" />
 
-<img src="https://content.nepsenx.us.ci/public/alphex-os-logo.png" alt="Alphex-OS Logo" width="112" />
+<img src="https://content.nepsenx.us.ci/public/alphex-os-logo" alt="Alphex-OS Logo" width="112" />
 
 # Alphex-OS
 
