@@ -68,34 +68,37 @@ Android is already a Linux-based software stack, but it is not simply a desktop 
 - Do not promise that one generic Alphex kernel image can boot on all Android phones. Kernel, bootloader, device tree, drivers, verified boot and vendor interfaces are device-specific.
 - Treat a native mobile-Linux port as a separate hardware-supported track, not as the first mobile milestone.
 
-### 2.3 Alphex Server OS — browser-hosted P2P node/runtime
+### 2.3 Alphex Server OS — OS runtime hosted inside Service Worker
 
-The product concept can retain the name **Alphex Server OS**, but its technical implementation must be described precisely: it is a **browser-hosted peer runtime**, not a Linux server boot image.
+The intended implementation is explicit: **Alphex Server OS runs inside the browser's Service Worker (SW) execution environment.** This is the hosting/runtime layer for the Alphex Server OS logic. It is not an OS that is created by P2P, and P2P is not the mechanism that builds or constitutes this Server OS.
 
-A browser Service Worker can coordinate origin-scoped fetch handling, cache and event-driven node tasks. It is not a permanently running server process. Browsers may terminate an idle Service Worker and start it again for a later event; its in-memory state must not be treated as durable. Use durable browser storage and restart-safe task records.
+P2P is a separate networking capability. It may allow multiple online Alphex instances to exchange messages or data, including instances that run Alphex Server OS, but it is not the Server OS itself.
+
+The browser platform still imposes important technical boundaries: a Service Worker is event-driven, controls requests for its origin, and may be stopped while idle and started again for a later event. It is not a conventional always-on Linux daemon, cannot simply bind arbitrary server ports, and cannot promise 24/7 execution. Persist state in IndexedDB/Cache or other supported durable browser storage, and make every task restart-safe.
 
 ```mermaid
 flowchart TB
-  WEB[Alphex web application / secure origin] --> SW[Service Worker: lifecycle + fetch coordination]
+  WEB[Alphex web application / secure origin] --> SW[Alphex Server OS hosted inside Service Worker]
   SW --> P[Persistent browser storage: IndexedDB / Cache / supported file storage]
   SW --> W[Short-lived workers / WebAssembly tasks]
   W --> A[AARI browser adapter]
   W --> C[Co-Model browser adapter]
   A --> D[DSA: bounded browser jobs]
-  SW --> R[Peer connection coordinator]
-  R --> RTC[WebRTC DataChannel]
-  RTC <--> PEERS[Other online user nodes]
-  R --> BOOT[Bootstrap / signaling / ICE configuration]
+  SW -. separate optional network feature .-> P2P[P2P networking adapter]
+  P2P <--> PEERS[Other online Alphex instances]
+  P2P --> BOOT[Peer rendezvous / signaling / ICE configuration]
 ```
 
 Rules:
 
-- No central application backend is required for ordinary peer-to-peer data exchange, but a practical WebRTC network still needs a way for peers to exchange connection information (signaling) and ICE/STUN configuration. That rendezvous can be designed as a small bootstrap service, a distributed mechanism, or an explicitly user-mediated exchange; it must not be silently assumed to exist.
-- A domain name is an origin and discovery/configuration point; it does not automatically reveal every user's IP address or connect every browser to every other browser.
-- Peer nodes only contribute while their browser/device is available and permitted to run. A browser Service Worker cannot promise 24/7 compute, always-on storage or server-grade uptime.
-- Use Web Workers or WebAssembly for suitable bounded compute. Keep the Service Worker event handler short and restart-safe.
-- Keep user consent, quotas, per-peer authentication, rate limiting, integrity checks and abuse reporting in the network protocol.
-- If a later product requirement needs a genuinely always-on headless Linux node, that is a separate native Linux server profile. It must not be confused with the browser runtime.
+- The Server OS executes within the SW environment; it is not created by peer-to-peer networking.
+- Treat P2P as a separate optional communications subsystem. It can connect independent Server OS/browser nodes, but it does not supply their operating-system runtime.
+- A P2P/WebRTC implementation still needs a peer rendezvous/signaling and ICE configuration design. The exact mechanism is an open implementation decision.
+- A domain name is an origin/discovery/configuration point; it does not automatically reveal every user's IP address or connect every browser to every other browser.
+- The SW may be terminated while idle. The Server OS runtime must persist task state and recover after restart. It cannot promise 24/7 execution or unrestricted socket/port access.
+- Use Web Workers or WebAssembly for suitable bounded compute. Keep SW event handlers short and restart-safe.
+- Keep user consent, quotas, per-peer authentication, rate limits, integrity checks and abuse reporting in the P2P protocol.
+- This browser-hosted Server OS remains distinct from a future native headless Linux server image.
 
 ## 3. VCloud and Co-Model corrections
 
@@ -219,15 +222,15 @@ The requested limits are realistic only as a **per-process AARI-core budget**, n
 |---|---:|---|
 | Resident memory | ≤ 20 MiB peak RSS | AARI's own resident process, measured under load |
 | Local package/state | ≤ 200 MB | Binary, model, configuration, bounded cache and logs |
-| CPU | ≤ 0.1 CPU average | Approximately 10% of one logical CPU over the declared measurement window |
+| CPU | Minimum 0.1 CPU; elastic maximum up to available host CPU | 0.1 CPU is the minimum starting allocation, not a cap. AARI/DSA may scale to the maximum CPU capacity the host/device policy makes available. |
 | GPU | None | CPU-only inference |
 
 Important:
 
 - A Linux kernel, init system, device drivers, desktop, Android framework or full browser cannot fit inside 20 MiB. The full OS has a separate device-level hardware budget.
-- “0.1 CPU” and “full access to CPU” are contradictory: a 0.1 CPU quota is a tenth of one logical core on average, not unrestricted CPU access.
+- The CPU range is **minimum 0.1 CPU to the maximum CPU capacity made available by the host/device policy**. The 0.1 figure is not the upper quota. AARI may use more CPU when permitted; no GPU is required.
 - Child tools such as compilers and tests are separate workloads. DSA must start them sequentially and apply explicit per-tool limits.
-- Measure AARI with cgroup v2 `memory.peak`, `cpu.stat`, elapsed time and process-level RSS. Report the exact test duration and workload.
+- Measure AARI with cgroup v2 `memory.peak`, `cpu.stat`, elapsed time and process-level RSS. Report the exact CPU allocation/usage, workload and test duration.
 - The 200 MB local cap does not include remote provider quotas. Remote storage is finite, rate-limited and subject to provider availability, terms and retention rules.
 
 ## 9. Storage and peer-network model
