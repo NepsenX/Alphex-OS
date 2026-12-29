@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""AARI-SEC-01: CPU-only, research-only code vulnerability risk ranking."""
+"""AARI-SEC-01: CPU-only, research-only code vulnerability risk ranking.
+
+Reads commit-pinned Parquet files through Polars, avoiding datasets/Arrow's
+nested-list conversion path that failed on the upstream file.
+"""
 from __future__ import annotations
 
 import argparse
@@ -9,14 +13,14 @@ import json
 import platform
 import resource
 import time
+import urllib.request
 from pathlib import Path
 
 import joblib
 import numpy as np
-from datasets import load_dataset
+import polars as pl
 from sklearn.feature_extraction.text import HashingVectorizer
 from sklearn.linear_model import SGDClassifier
-from sklearn.model_selection import train_test_split
 from sklearn.metrics import (
     accuracy_score,
     average_precision_score,
@@ -31,6 +35,17 @@ from sklearn.metrics import (
 
 
 DATASET_ID = "ayshajavd/code-security-vulnerability-dataset"
+DATASET_REVISION = "9b2f327f6b8bfab9a81411b6e582dd7119c18542"
+DATASET_LICENSE = "Apache-2.0 (dataset-card declaration; source-code rights need separate review)"
+SPLITS = {
+    "train": ("train-00000-of-00001.parquet", 105216488),
+    "validation": ("validation-00000-of-00001.parquet", 13369639),
+    "test": ("test-00000-of-00001.parquet", 13223285),
+}
+BASE_URL = (
+    "https://huggingface.co/datasets/" + DATASET_ID
+    + "/resolve/" + DATASET_REVISION + "/data/"
+)
 SEED = 41
 N_FEATURES = 1 << 17
 MAX_CODE_CHARS = 12000
@@ -54,59 +69,100 @@ def input_text(language: str, code: str) -> str:
     return "[LANG=" + str(language or "unknown").lower() + "]\n" + str(code or "")[:MAX_CODE_CHARS]
 
 
-def _code_hash(language: str, code: str) -> bytes:
-    payload = (str(language or "unknown").lower() + "\0" + str(code or "")).encode("utf-8", "replace")
+def code_hash(language: str, code: str) -> bytes:
+    payload = (
+        str(language or "unknown").lower() + "\0" + str(code or "")
+    ).encode("utf-8", "replace")
     return hashlib.sha256(payload).digest()
 
 
-def deduplicate_splits(dataset_dict) -> tuple[dict, dict]:
-    """Keep the first exact language+code occurrence; later split duplicates are removed."""
+def download_splits(cache_dir: Path) -> tuple[dict[str, pl.DataFrame], dict]:
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    frames = {}
+    files = {}
+    for split_name, (filename, expected_size) in SPLITS.items():
+        destination = cache_dir / filename
+        url = BASE_URL + filename
+        if not destination.exists() or destination.stat().st_size != expected_size:
+            tmp = destination.with_suffix(destination.suffix + ".part")
+            request = urllib.request.Request(
+                url, headers={"User-Agent": "Alphex-AARI-Research/1.0"}
+            )
+            with urllib.request.urlopen(request, timeout=120) as response, tmp.open("wb") as target:
+                while True:
+                    chunk = response.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    target.write(chunk)
+            actual = tmp.stat().st_size
+            if actual != expected_size:
+                tmp.unlink(missing_ok=True)
+                raise RuntimeError(
+                    f"{split_name} Parquet size mismatch: expected {expected_size}, got {actual}"
+                )
+            tmp.replace(destination)
+        digest = hashlib.sha256()
+        with destination.open("rb") as handle:
+            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                digest.update(chunk)
+        files[split_name] = {
+            "filename": filename,
+            "bytes": destination.stat().st_size,
+            "sha256": digest.hexdigest(),
+            "url": url,
+        }
+        frame = pl.read_parquet(
+            destination,
+            columns=["code", "language", "is_vulnerable"],
+            use_pyarrow=False,
+        )
+        frames[split_name] = frame
+    return frames, files
+
+
+def deduplicate_splits(frames: dict[str, pl.DataFrame]) -> tuple[dict, dict]:
+    """Deduplicate exact code-language pairs across splits, preserving train first."""
     seen: set[bytes] = set()
     kept = {}
     counters = {}
     for split_name in ("train", "validation", "test"):
-        split = dataset_dict[split_name]
+        frame = frames[split_name]
         indices = []
-        for start in range(0, len(split), 512):
-            batch = split[start:start + 512]
-            for offset, code in enumerate(batch["code"]):
-                digest = _code_hash(batch["language"][offset], code)
-                if digest not in seen:
-                    seen.add(digest)
-                    indices.append(start + offset)
-        kept[split_name] = split.select(indices)
+        for index, row in enumerate(frame.select(["language", "code"]).iter_rows(named=True)):
+            code = row["code"]
+            language = row["language"]
+            if code is None or not str(code).strip():
+                continue
+            digest = code_hash(str(language or "unknown"), str(code))
+            if digest not in seen:
+                seen.add(digest)
+                indices.append(index)
+        kept[split_name] = frame[indices]
         counters[split_name] = {
-            "rows_before": len(split),
+            "rows_before": frame.height,
             "rows_after_exact_dedup": len(indices),
-            "exact_duplicates_removed": len(split) - len(indices),
+            "exact_duplicates_or_empty_removed": frame.height - len(indices),
         }
     return kept, counters
 
 
-def weighted_sample_weights(labels: np.ndarray) -> np.ndarray:
-    counts = np.bincount(labels.astype(int), minlength=2).astype(float)
-    if np.any(counts == 0):
-        raise RuntimeError("Training data must contain both safe and vulnerable labels.")
-    total = counts.sum()
-    weights = total / (2.0 * counts)
-    return weights[labels.astype(int)]
-
-
-def batch_texts(split, start: int, stop: int) -> tuple[list[str], np.ndarray]:
-    batch = split[start:stop]
-    texts = [input_text(lang, code) for lang, code in zip(batch["language"], batch["code"])]
-    labels = np.asarray(batch["is_vulnerable"], dtype=np.int32)
+def batch_texts(frame: pl.DataFrame, start: int, stop: int) -> tuple[list[str], np.ndarray]:
+    block = frame.slice(start, stop - start)
+    texts = [
+        input_text(row["language"], row["code"])
+        for row in block.iter_rows(named=True)
+    ]
+    labels = block.get_column("is_vulnerable").cast(pl.Int32).to_numpy()
     return texts, labels
 
 
-def evaluate(model, vectorizer, split, threshold: float | None = None) -> dict:
+def evaluate(model, vectorizer, frame: pl.DataFrame, threshold: float | None = None) -> dict:
     all_scores = []
     all_labels = []
-    for start in range(0, len(split), BATCH_SIZE):
-        stop = min(start + BATCH_SIZE, len(split))
-        texts, labels = batch_texts(split, start, stop)
-        matrix = vectorizer.transform(texts)
-        probabilities = model.predict_proba(matrix)[:, 1]
+    for start in range(0, frame.height, BATCH_SIZE):
+        stop = min(start + BATCH_SIZE, frame.height)
+        texts, labels = batch_texts(frame, start, stop)
+        probabilities = model.predict_proba(vectorizer.transform(texts))[:, 1]
         all_scores.append(probabilities.astype(np.float32))
         all_labels.append(labels)
     scores = np.concatenate(all_scores)
@@ -129,11 +185,11 @@ def evaluate(model, vectorizer, split, threshold: float | None = None) -> dict:
     return result
 
 
-def choose_review_threshold(model, vectorizer, validation) -> dict:
+def choose_review_threshold(model, vectorizer, validation: pl.DataFrame) -> dict:
     labels_all = []
     scores_all = []
-    for start in range(0, len(validation), BATCH_SIZE):
-        texts, labels = batch_texts(validation, start, min(start + BATCH_SIZE, len(validation)))
+    for start in range(0, validation.height, BATCH_SIZE):
+        texts, labels = batch_texts(validation, start, min(start + BATCH_SIZE, validation.height))
         probabilities = model.predict_proba(vectorizer.transform(texts))[:, 1]
         labels_all.append(labels)
         scores_all.append(probabilities.astype(np.float32))
@@ -161,20 +217,22 @@ def choose_review_threshold(model, vectorizer, validation) -> dict:
     }
 
 
-def train(dataset_dict, output_dir: Path) -> dict:
+def train(frames: dict[str, pl.DataFrame], output_dir: Path, file_manifest: dict | None = None,
+          dataset_kind: str = "REAL_PUBLIC_LABELLED_CODE") -> dict:
     output_dir.mkdir(parents=True, exist_ok=True)
-    deduped, dedupe_report = deduplicate_splits(dataset_dict)
+    deduped, dedupe_report = deduplicate_splits(frames)
     for name in ("train", "validation", "test"):
-        if len(deduped[name]) < 50:
-            raise RuntimeError("Too few rows after de-duplication in " + name)
+        if deduped[name].height < 50:
+            raise RuntimeError("Too few unique rows after de-duplication in " + name)
 
-    train_split = deduped["train"]
+    train_frame = deduped["train"]
     validation = deduped["validation"]
     test = deduped["test"]
-    y_train = np.asarray(train_split["is_vulnerable"], dtype=np.int32)
-    if len(np.unique(y_train)) != 2:
-        raise RuntimeError("Training split is missing one of the binary vulnerability labels.")
-    sample_weights = weighted_sample_weights(y_train)
+    y_train = train_frame.get_column("is_vulnerable").cast(pl.Int32).to_numpy()
+    counts = np.bincount(y_train, minlength=2).astype(float)
+    if np.any(counts == 0):
+        raise RuntimeError("Training split must contain both vulnerability labels.")
+    weights_by_class = float(len(y_train)) / (2.0 * counts)
     vectorizer = make_vectorizer()
     classifier = SGDClassifier(
         loss="log_loss",
@@ -188,29 +246,34 @@ def train(dataset_dict, output_dir: Path) -> dict:
     best_ap = -1.0
     best_model = None
     epoch_reports = []
-    trained_rows = 0
     first_batch = True
+    rows_per_epoch = 0
     for epoch in range(EPOCHS):
-        shuffled = train_split.shuffle(seed=SEED + epoch)
-        weights = weighted_sample_weights(np.asarray(shuffled["is_vulnerable"], dtype=np.int32))
-        row_offset = 0
-        for start in range(0, len(shuffled), BATCH_SIZE):
-            stop = min(start + BATCH_SIZE, len(shuffled))
-            texts, labels = batch_texts(shuffled, start, stop)
+        order_rng = np.random.default_rng(SEED + epoch)
+        order = order_rng.permutation(train_frame.height)
+        for start in range(0, len(order), BATCH_SIZE):
+            positions = order[start:start + BATCH_SIZE]
+            block = train_frame[positions.tolist()]
+            texts = [
+                input_text(row["language"], row["code"])
+                for row in block.iter_rows(named=True)
+            ]
+            labels = block.get_column("is_vulnerable").cast(pl.Int32).to_numpy()
+            sample_weights = weights_by_class[labels]
             matrix = vectorizer.transform(texts)
-            kwargs = {"sample_weight": weights[start:stop]}
             if first_batch:
-                classifier.partial_fit(matrix, labels, classes=np.asarray([0, 1]), **kwargs)
+                classifier.partial_fit(
+                    matrix, labels, classes=np.asarray([0, 1]),
+                    sample_weight=sample_weights,
+                )
                 first_batch = False
             else:
-                classifier.partial_fit(matrix, labels, **kwargs)
-            row_offset += len(labels)
-        trained_rows = row_offset
+                classifier.partial_fit(matrix, labels, sample_weight=sample_weights)
+        rows_per_epoch = len(order)
         val_metrics = evaluate(classifier, vectorizer, validation, 0.5)
-        ap = val_metrics["average_precision"]
         epoch_reports.append({"epoch": epoch + 1, "validation": val_metrics})
-        if ap > best_ap:
-            best_ap = ap
+        if val_metrics["average_precision"] > best_ap:
+            best_ap = val_metrics["average_precision"]
             best_model = copy.deepcopy(classifier)
 
     if best_model is None:
@@ -218,7 +281,7 @@ def train(dataset_dict, output_dir: Path) -> dict:
     threshold_report = choose_review_threshold(best_model, vectorizer, validation)
     start_time = time.perf_counter()
     test_metrics = evaluate(best_model, vectorizer, test, threshold_report["threshold"])
-    predict_latency_ms = (time.perf_counter() - start_time) * 1000.0 / max(len(test), 1)
+    latency_ms = (time.perf_counter() - start_time) * 1000.0 / max(test.height, 1)
 
     model_path = output_dir / "aari_sec01_classifier.joblib"
     joblib.dump(best_model, model_path, compress=3)
@@ -228,47 +291,51 @@ def train(dataset_dict, output_dir: Path) -> dict:
         "model_id": "AARI-SEC-01",
         "model_type": "CPU-only HashingVectorizer + SGD logistic classifier",
         "dataset": DATASET_ID,
-        "dataset_card_declared_license": "Apache-2.0",
+        "dataset_revision": DATASET_REVISION,
+        "dataset_card_declared_license": DATASET_LICENSE,
         "data_provenance_status": "REVIEW_REQUIRED",
         "deployment_status": "RESEARCH_ONLY_NOT_FOR_PRODUCT_RELEASE",
         "policy_output": "REVIEW_ONLY",
         "classes": {"0": "not marked vulnerable by this dataset", "1": "marked vulnerable by this dataset"},
         "vectorizer": {
-            "analyzer": "char",
-            "ngram_range": [3, 5],
-            "n_features": N_FEATURES,
-            "max_code_chars": MAX_CODE_CHARS,
-            "normalize": "l2",
+            "analyzer": "char", "ngram_range": [3, 5],
+            "n_features": N_FEATURES, "max_code_chars": MAX_CODE_CHARS, "normalize": "l2",
         },
-        "training": {"seed": SEED, "epochs": EPOCHS, "batch_size": BATCH_SIZE, "trained_rows_per_epoch": trained_rows},
+        "training": {
+            "seed": SEED, "epochs": EPOCHS,
+            "batch_size": BATCH_SIZE, "rows_per_epoch": rows_per_epoch,
+        },
+        "source_files": file_manifest or {},
         "runtime_budget": {
-            "aari_core_ram_max_mb": 128,
-            "aari_local_state_max_mb": 200,
-            "cpu": "maximum permitted by host/device policy",
-            "gpu": "none",
+            "aari_core_ram_max_mb": 128, "aari_local_state_max_mb": 200,
+            "cpu": "maximum permitted by host/device policy", "gpu": "none",
         },
         "warning": (
-            "The dataset card declares Apache-2.0 but aggregates several source datasets and does not "
-            "provide per-record source-project rights. Research only until a complete provenance/licence "
-            "audit is finished. This classifier is not a security boundary and cannot certify code as safe."
+            "This dataset's card declares Apache-2.0 but aggregates multiple source datasets. "
+            "The classifier remains research-only until source-project rights and record provenance "
+            "are fully audited. A model score is not a security boundary or a code-safety certificate."
         ),
     }
     metrics = {
         "model_id": "AARI-SEC-01",
         "status": "TRAINED_RESEARCH_ONLY",
+        "dataset_kind": dataset_kind,
         "dataset": DATASET_ID,
-        "dataset_card_declared_license": "Apache-2.0",
+        "dataset_revision": DATASET_REVISION,
+        "dataset_card_declared_license": DATASET_LICENSE,
         "provenance_gate": "REVIEW_REQUIRED",
-        "split_counts_after_dedup": {name: len(deduped[name]) for name in ("train", "validation", "test")},
+        "raw_split_rows": {name: frames[name].height for name in ("train", "validation", "test")},
+        "split_counts_after_dedup": {name: deduped[name].height for name in ("train", "validation", "test")},
         "deduplication": dedupe_report,
         "epoch_validation": epoch_reports,
         "selected_epoch_by_validation_average_precision": int(np.argmax([r["validation"]["average_precision"] for r in epoch_reports]) + 1),
         "threshold_selection": threshold_report,
         "held_out_test": test_metrics,
-        "test_prediction_latency_ms_per_sample": predict_latency_ms,
+        "test_prediction_latency_ms_per_sample": latency_ms,
         "model_artifact_bytes": model_path.stat().st_size,
         "training_host_peak_rss_mib": rss_mib,
         "runtime_budget": manifest["runtime_budget"],
+        "source_files": file_manifest or {},
         "policy": "The ML score is always REVIEW_ONLY; deterministic rules and the OS policy gate control enforcement.",
     }
     (output_dir / "model_manifest.json").write_text(json.dumps(manifest, indent=2))
@@ -277,54 +344,44 @@ def train(dataset_dict, output_dir: Path) -> dict:
 
 
 def synthetic_self_test(output_dir: Path) -> dict:
-    from datasets import Dataset, DatasetDict
     rows = []
-    for i in range(900):
+    for i in range(360):
         vulnerable = i % 2 == 1
         code = (
-            "function parseInput(value) { return validateSchema(value); }"
+            "function validateInput(value) { return checkSchema(value); }"
             if not vulnerable else
-            "function parseInput(value) { return unsafeDynamicEvaluation(value); }"
+            "function validateInput(value) { return unsafeDynamicEvaluation(value); }"
         )
         rows.append({
-            "code": code + " // fixture " + str(i),
+            "code": code + " // test-sample-" + str(i),
             "language": "JavaScript",
             "is_vulnerable": vulnerable,
-            "code_fixed": "",
-            "cwe_id": "CWE-TEST" if vulnerable else "safe",
-            "owasp": "test",
-            "source": "original-synthetic-fixture",
-            "labels": [],
         })
-    full = Dataset.from_list(rows).shuffle(seed=SEED)
-    indices = np.arange(len(full))
-    labels = np.asarray(full["is_vulnerable"], dtype=np.int32)
-    train_idx, heldout_idx = train_test_split(
-        indices, test_size=0.2, random_state=SEED, stratify=labels
-    )
-    valid_idx, test_idx = train_test_split(
-        heldout_idx, test_size=0.5, random_state=SEED, stratify=labels[heldout_idx]
-    )
-    splits = DatasetDict({
-        "train": full.select(train_idx.tolist()),
-        "validation": full.select(valid_idx.tolist()),
-        "test": full.select(test_idx.tolist()),
-    })
-    return train(splits, output_dir)
+    full = pl.DataFrame(rows)
+    indices = np.arange(full.height)
+    rng = np.random.default_rng(SEED)
+    indices = rng.permutation(indices)
+    a = int(len(indices) * 0.70)
+    b = int(len(indices) * 0.85)
+    frames = {
+        "train": full[indices[:a].tolist()],
+        "validation": full[indices[a:b].tolist()],
+        "test": full[indices[b:].tolist()],
+    }
+    return train(frames, output_dir, dataset_kind="SYNTHETIC_SMOKE_ONLY")
 
 
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument("--cache-dir", type=Path, default=Path("/tmp/aari-sec-dataset"))
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
     if args.self_test:
         metrics = synthetic_self_test(args.output_dir)
-        metrics["dataset_kind"] = "SYNTHETIC_SMOKE_ONLY"
-        (args.output_dir / "metrics.json").write_text(json.dumps(metrics, indent=2))
     else:
-        dataset = load_dataset(DATASET_ID)
-        metrics = train(dataset, args.output_dir)
+        frames, file_manifest = download_splits(args.cache_dir)
+        metrics = train(frames, args.output_dir, file_manifest=file_manifest)
     print(json.dumps({
         "model_id": "AARI-SEC-01",
         "status": metrics["status"],
