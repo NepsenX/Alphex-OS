@@ -23,12 +23,13 @@ def evaluate_patch(
     security_policy_clear: bool,
 ) -> dict[str, Any]:
     """Classify a patch candidate. READY_FOR_REVIEW is not permission to apply."""
-    normalized = [str(PurePosixPath(p)) for p in changed_paths]
+    raw_paths = [str(p) for p in changed_paths]
+    normalized = [str(PurePosixPath(p)) for p in raw_paths]
     expected = {str(PurePosixPath(p)) for p in expected_paths}
     unexpected = sorted(set(normalized) - expected)
     invalid_paths = sorted(
-        p for p in normalized
-        if p.startswith("/") or ".." in PurePosixPath(p).parts or not p
+        raw for raw in raw_paths
+        if not raw or raw.startswith("/") or ".." in PurePosixPath(raw).parts
     )
     sensitive = sorted(
         p for p in normalized
@@ -54,7 +55,7 @@ def evaluate_patch(
         reasons.append("required_tests_missing")
     if failed_tests:
         reasons.append("required_tests_failed")
-    if not normalized:
+    if not raw_paths:
         reasons.append("patch_has_no_changed_paths")
 
     if reasons:
