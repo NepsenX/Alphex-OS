@@ -562,7 +562,7 @@ static void draw_monitor_content(ShellState *s, SDL_Rect c) {
     long page_size = sysconf(_SC_PAGESIZE);
     FILE *f = fopen("/proc/self/statm", "r");
     char label[80];
-    if (f != NULL) { (void)fscanf(f, "%ld", &pages); fclose(f); }
+    if (f != NULL) { if (fscanf(f, "%ld", &pages) != 1) pages = 0; fclose(f); }
     draw_card(s, (SDL_Rect){c.x + 22, c.y + 20, (c.w - 66) / 3, 104}, "Renderer", "CPU / SDL software");
     draw_card(s, (SDL_Rect){c.x + 44 + (c.w - 66) / 3, c.y + 20, (c.w - 66) / 3, 104}, "Frame rate", "Measured preview FPS");
     draw_card(s, (SDL_Rect){c.x + 66 + 2 * (c.w - 66) / 3, c.y + 20, (c.w - 66) / 3, 104}, "GPU", "Not required");
