@@ -222,17 +222,17 @@ The requested limits are realistic only as a **per-process AARI-core budget**, n
 
 | Resource | AARI core target | Interpretation |
 |---|---:|---|
-| Resident memory | ≤ 20 MiB peak RSS | AARI's own resident process, measured under load |
+| Resident memory | ≤ 128 MB peak RSS | AARI's own resident process, measured under load |
 | Local package/state | ≤ 200 MB | Binary, model, configuration, bounded cache and logs |
-| CPU | Minimum 0.1 CPU; elastic maximum up to available host CPU | 0.1 CPU is the minimum starting allocation, not a cap. AARI/DSA may scale to the maximum CPU capacity the host/device policy makes available. |
+| CPU | Maximum CPU capacity permitted by host/device policy | No fixed 0.1-CPU cap. AARI/DSA may scale up to all CPU capacity the host/device policy permits. |
 | GPU | None | CPU-only inference |
 
 Important:
 
 - A Linux kernel, init system, device drivers, desktop, Android framework or full browser cannot fit inside 20 MiB. The full OS has a separate device-level hardware budget.
-- The CPU range is **minimum 0.1 CPU to the maximum CPU capacity made available by the host/device policy**. The 0.1 figure is not the upper quota. AARI may use more CPU when permitted; no GPU is required.
+- CPU may scale up to the maximum CPU capacity permitted by the host/device policy. There is no fixed 0.1-CPU ceiling; no GPU is required.
 - Child tools such as compilers and tests are separate workloads. DSA must start them sequentially and apply explicit per-tool limits.
-- Measure AARI with cgroup v2 `memory.peak`, `cpu.stat`, elapsed time and process-level RSS. Report the exact CPU allocation/usage, workload and test duration.
+- Measure AARI with cgroup v2 `memory.peak`, `cpu.stat`, elapsed time and process-level RSS. The hard cap is 128 MB. Report CPU allocation/usage, workload and test duration.
 - The 200 MB local cap does not include remote provider quotas. Remote storage is finite, rate-limited and subject to provider availability, terms and retention rules.
 
 ## 9. Storage and peer-network model
