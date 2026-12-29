@@ -17,6 +17,9 @@
         "peak_vram_bytes": {"type": ["integer", "null"], "minimum": 0},
         "storage_bytes": {"type": ["integer", "null"], "minimum": 0},
         "required_cpu_cores": {"type": ["number", "null"], "minimum": 0},
+        "minimum_fps": {"type": ["number", "null"], "minimum": 0},
+        "minimum_tokens_per_second": {"type": ["number", "null"], "minimum": 0},
+        "benchmark_key": {"type": ["string", "null"]},
         "requires_gpu": {"type": "boolean"},
         "supported_architectures": {"type": "array", "items": {"type": "string"}},
         "can_segment_safely": {"type": "boolean"},
@@ -36,6 +39,14 @@
         "gpu_available": {"type": "boolean"},
         "gpu_memory_bytes": {"type": ["integer", "null"], "minimum": 0},
         "architecture": {"type": ["string", "null"]},
+        "measured_fps_by_workload": {
+          "type": "object",
+          "additionalProperties": {"type": "number", "minimum": 0}
+        },
+        "measured_tokens_per_second_by_model": {
+          "type": "object",
+          "additionalProperties": {"type": "number", "minimum": 0}
+        },
         "busy": {"type": "boolean"}
       }
     }
