@@ -247,6 +247,58 @@ class WorkloadRoutingTests(unittest.TestCase):
         }
         self.assertEqual(workload_router.route_workload(workload, self.base_device())["route"], "AUTHORIZED_REMOTE")
 
+    def test_game_requires_measured_minimum_fps(self):
+        workload = {
+            "name": "game-target",
+            "kind": "game",
+            "benchmark_key": "gta-vi-target-build",
+            "peak_ram_bytes": 8 * 1024**3,
+            "storage_bytes": 120 * 1024**3,
+            "required_cpu_cores": 4,
+            "requires_gpu": True,
+            "peak_vram_bytes": 4 * 1024**3,
+            "minimum_fps": 1.0,
+        }
+        device = self.base_device()
+        device["gpu_available"] = True
+        device["gpu_memory_bytes"] = 8 * 1024**3
+        self.assertEqual(
+            workload_router.route_workload(workload, device)["route"],
+            "UNSUPPORTED_OR_UNKNOWN",
+        )
+        device["measured_fps_by_workload"] = {"gta-vi-target-build": 0.8}
+        self.assertEqual(
+            workload_router.route_workload(workload, device)["route"],
+            "UNSUPPORTED",
+        )
+        device["measured_fps_by_workload"]["gta-vi-target-build"] = 1.0
+        self.assertEqual(
+            workload_router.route_workload(workload, device)["route"],
+            "LOCAL",
+        )
+
+    def test_large_model_requires_measured_throughput(self):
+        workload = {
+            "name": "large-model",
+            "kind": "llm",
+            "peak_ram_bytes": 8 * 1024**3,
+            "storage_bytes": 10 * 1024**3,
+            "required_cpu_cores": 4,
+            "requires_gpu": False,
+            "minimum_tokens_per_second": 1.0,
+        }
+        device = self.base_device()
+        self.assertEqual(
+            workload_router.route_workload(workload, device)["route"],
+            "UNSUPPORTED_OR_UNKNOWN",
+        )
+        device["measured_tokens_per_second_by_model"] = {"large-model": 1.2}
+        self.assertEqual(
+            workload_router.route_workload(workload, device)["route"],
+            "LOCAL",
+        )
+
+
 
 class RepairRankerTests(unittest.TestCase):
     def test_license_filter_requires_explicit_permissive_row_license(self):
