@@ -35,13 +35,14 @@ These are related targets, not one binary that can boot unchanged on a PC, every
 ## Core architecture
 
 - **Linux kernel:** hardware, memory, processes, scheduling, drivers and security boundaries for native Alphex OS builds.
-- **AARI (Alphex Adaptive Resource Intelligence):** resource prediction, workload planning, DSA, diagnostics coordination, defensive code filtering, health monitoring and rollback coordination.
+- **AARI (Alphex Adaptive Resource Intelligence):** the ML-led intelligence layer for resource prediction, dual DSA control, diagnostics coordination, defensive code filtering, health monitoring and rollback coordination.
+- **2DSA (Dual DSA):** two coordinated engines under AARI ML control: **DSA-1 — Data Science & Algorithms** analyses telemetry, discovers patterns, selects/evaluates models and produces resource estimates; **DSA-2 — Dynamic Segmentation Algorithm** uses those estimates to divide workloads into bounded segments, schedule them, checkpoint and recover.
 - **Co-Model:** model/data runtime integrated directly through native or browser-specific adapters. No Blackhole SW layer is required.
 - **Oracus:** user-facing agent/application managed by the platform.
 - **VCloud:** browser Service Worker-based workspace/runtime component. It is not a VPS, physical server or conventional virtual machine.
 - **P2P networking:** a separate optional communication layer between online Alphex instances. It may connect nodes that run Alphex Server OS, but the Server OS itself runs inside the SW and is not constructed or created by P2P.
 
-See **[ARCHITECTURE.md](ARCHITECTURE.md)** for platform diagrams, runtime boundaries, the AARI design, DSA, security model, resource budget and roadmap.
+See **[ARCHITECTURE.md](ARCHITECTURE.md)** for platform diagrams, runtime boundaries, AARI, the two DSA engines, security model, resource budget and roadmap.
 
 ## AARI resource target
 
