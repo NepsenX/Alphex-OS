@@ -6,93 +6,276 @@
 
 # Alphex-OS
 
-### One adaptive core. Three execution environments.
+### Alphex OS 1.0 Foundation — one core, two editions, CPU-first design
 
-**A Linux-based operating-system family with a shared intelligence layer for Desktop, Mobile integration and browser-hosted peer nodes.**
+**Desktop is visual. Server is headless. Both share the same Alphex core.**
 
-[![Stage](https://img.shields.io/badge/Stage-Architecture%20%2B%20Prototype-0F766E?style=for-the-badge)](ARCHITECTURE.md)
-[![Kernel](https://img.shields.io/badge/Kernel-Linux%20LTS%20candidate-2563EB?style=for-the-badge)](kernel/README.md)
+[![Version](https://img.shields.io/badge/Version-1.0.0--foundation-2563EB?style=for-the-badge)](VERSION)
+[![Renderer](https://img.shields.io/badge/Renderer-CPU%20Software-0F766E?style=for-the-badge)](desktop/README.md)
+[![Architecture](https://img.shields.io/badge/Architecture-Two%20OS%20Editions-7C3AED?style=for-the-badge)](ARCHITECTURE.md)
 
 </div>
 
 ---
 
 > [!IMPORTANT]
-> **Development status:** Alphex-OS is in architecture and early prototype development. This repository does not yet contain a bootable ISO, installer, complete root filesystem, Android port or production browser peer network. The diagrams describe the target design, not released functionality.
+> **Release honesty:** 1.0 Foundation is a buildable CPU-only desktop-renderer and headless-profile prototype. It is not yet a complete bootable Linux distribution. The repository does not yet provide a production kernel, complete root filesystem, native installer, hardware driver matrix or a fully implemented Server OS. Docker tests the Desktop user space while sharing the host kernel; it does not boot Alphex as a separate operating system.
 
-## What Alphex is building
+## 1. The two Alphex OS editions
 
-Alphex is designed around one portable intelligence and workload layer, adapted to the lifecycle and capabilities of each platform.
+Alphex has exactly two OS editions. Mobile and browser support are deployment targets, not extra editions.
 
-| Target | Implementation | Role |
+| Edition | Experience | Main use |
 |---|---|---|
-| **Alphex Desktop OS** | Native Linux kernel, minimal Linux user space and lightweight desktop | First bootable OS target; runs AARI, Oracus and native Co-Model |
-| **Alphex Mobile** | Initial Android integration using supported platform APIs; device-specific native ports later | Mobile interface and peer node with shared AARI/Co-Model contracts |
-| **Alphex Server OS** | Alphex Server OS runtime hosted inside the browser Service Worker (SW) | Runs its server-side OS logic within the SW execution environment. P2P is a separate networking capability; it does not create or define the Server OS. |
+| **Alphex Desktop OS** | Visual desktop, windows, software-rendered graphics and applications | PC / laptop |
+| **Alphex Server OS** | Invisible / headless system services, task scheduling and administration | Physical server and supported browser runtime |
 
-These are related targets, not one binary that can boot unchanged on a PC, every phone and inside a browser.
+Both editions share AARI, DSA, security policy, task management, storage contracts and portable system logic.
 
-## Core architecture
+### Deployment map
 
-- **Linux kernel:** hardware, memory, processes, scheduling, drivers and security boundaries for native Alphex OS builds.
-- **AARI (Alphex Adaptive Resource Intelligence):** the ML-led intelligence layer for resource prediction, dual DSA control, diagnostics coordination, defensive code filtering, health monitoring and rollback coordination.
-- **2DSA (Dual DSA):** two coordinated engines under AARI ML control: **DSA-1 — Data Science & Algorithms** analyses telemetry, discovers patterns, selects/evaluates models and produces resource estimates; **DSA-2 — Dynamic Segmentation Algorithm** uses those estimates to divide workloads into bounded segments, schedule them, checkpoint and recover.
-- **Co-Model:** model/data runtime integrated directly through native or browser-specific adapters. No Blackhole SW layer is required.
-- **Oracus:** user-facing agent/application managed by the platform.
-- **VCloud:** browser Service Worker-based workspace/runtime component. It is not a VPS, physical server or conventional virtual machine.
-- **P2P networking:** a separate optional communication layer between online Alphex instances. It may connect nodes that run Alphex Server OS, but the Server OS itself runs inside the SW and is not constructed or created by P2P.
+| Device / environment | Alphex edition | Execution |
+|---|---|---|
+| PC / laptop boot | Desktop OS | Native Linux kernel + visual desktop profile |
+| Physical server boot | Server OS | Native Linux kernel + headless profile |
+| PC browser | Server OS | Service Worker-hosted WebAssembly runtime |
+| Android / iOS browser | Server OS | Same Service Worker-hosted runtime, within browser limits |
 
-See **[ARCHITECTURE.md](ARCHITECTURE.md)** for platform diagrams, runtime boundaries, AARI, the two DSA engines, security model, resource budget and roadmap.
+There is no separate Mobile OS edition. The browser deployment is a constrained runtime of the Server edition.
 
-## AARI resource target
+## 2. Alphex 1.0 resource and graphics contract
 
-The strict budget applies to the **AARI core process**, not the whole operating system:
+| Target | 1.0 design target | Meaning |
+|---|---:|---|
+| RAM | 128 MiB | Constrained system/runtime profile target; native image must be measured before claiming compliance |
+| ROM / persistent system storage | 200 MiB | Target budget for native system image and required persistent system files |
+| GPU | None | CPU software rendering only |
+| Rendering | 1–160 FPS | 160 FPS is the upper frame-rate cap; at least 1 FPS is a device acceptance target, not a guarantee |
+| Graphics path | 3D points → 2D projection | CPU calculates/receives 3D dots, projects them to 2D pixels and renders a 2D surface |
 
-| Resource | Target |
-|---|---:|
-| AARI peak resident memory | 128 MB maximum |
-| AARI local package/state | 200 MB |
-| CPU allocation | May use the maximum CPU capacity permitted by the host/device; no fixed 0.1-CPU ceiling or GPU |
-| GPU | None |
+The 1/160-second frame budget is 6.25 ms. The renderer caps output at 160 FPS; it cannot promise 160 FPS on every CPU, resolution or browser. It measures actual performance. A target device passes the minimum rendering gate only when its measured workload sustains at least 1 FPS.
 
-A Linux kernel, complete desktop, Android framework or full browser cannot fit inside 128 MB. CPU use may scale up to the maximum available CPU capacity permitted by host/device policy. There is no fixed 0.1-CPU ceiling. No GPU is used. Helper tools such as compilers and test runners have separately measured budgets. All resource claims must be measured.
+The initial Co-Model scene provider is a deterministic test source, not a trained 3D model. The point-projection interface is ready for a future Co-Model point stream. No GPU API is used by the Desktop preview.
 
-## Repository map
+**Important budget distinction:** the 128 MiB and 200 MiB figures are acceptance targets for the intended Alphex system profile and image. They are not yet demonstrated for a complete native OS. The Docker test image contains host-side runtime dependencies and is not the native ROM-size proof.
 
-| Path | Purpose |
-|---|---|
-| `kernel/configs/` | Modular candidate Linux kernel configuration fragments |
-| `kernel/scripts/build-alphex-kernel.sh` | Early kernel build blueprint; not yet a complete image builder |
-| `engine/alphex_ml_governor.c` | Tiny C resource-pressure model demonstration |
-| `engine/alphex_stream.c` | C disk-backed tiled-streaming demonstration |
-| `engine/alphex_stream.py` | Python reference demonstration |
-| `AARI-5H-AGENT-BRIEF.md` | One five-hour Arena Agent mission: build a verified AARI resource-telemetry dataset and train/evaluate one compact predictor |
-| `ENGINE-AUDIT.md` | Initial source review, gaps and engineering priorities |
+## 3. Current 1.0 Foundation implementation
 
-## Kernel direction
+| Component | Current implementation | Status |
+|---|---|---|
+| Shared resource contract | 128 MiB RAM, 200 MiB storage, 1–160 FPS, GPU disabled | Implemented as constants/tests |
+| 3D-to-2D projection | CPU perspective point projector | Implemented |
+| Co-Model scene input | Deterministic 192-point test provider | Demo only; not trained Co-Model |
+| Desktop visual preview | SDL2 software renderer, no GPU required | Implemented |
+| Headless Server profile | Version and budget self-test executable | Prototype only; not a native Server OS |
+| Docker preview | Multi-stage image; runtime capped to 128 MiB in test instructions | Build/test target |
+| Native Linux kernel | Upstream Linux configuration fragments and bounded build blueprint | Not a complete OS image |
+| Browser SW runtime | Planned portable WASM host and offline state design | Not implemented yet |
 
-Alphex will use an upstream Linux Longterm Support baseline selected against the supported hardware matrix. Configuration fragments must be validated against the exact pinned kernel revision and measured on target devices. No experimental patch is accepted solely because it looks faster in another distribution.
+## 4. Repository structure
 
-- [Kernel configuration blueprint](kernel/README.md)
-- [Linux kernel releases](https://www.kernel.org/category/releases.html)
-- [Linux kernel documentation](https://docs.kernel.org/)
+### Existing foundation source paths
 
-## Development roadmap
+These are the code paths introduced or already present in the foundation branch:
 
-1. **Architecture lock:** choose the first desktop hardware target, kernel revision and rootfs strategy.
-2. **Native prototype:** build a reproducible bootable x86_64 image with a minimal user space.
-3. **AARI core:** telemetry, safe policy gate, DSA, audit log and measured resource limits.
-4. **Co-Model + Oracus:** native integration and bounded workload management.
-5. **Repair sandbox:** diagnosis, minimal patch, tests, approval and rollback.
-6. **Browser peer runtime:** Service Worker lifecycle, restart-safe browser state and P2P connection bootstrap.
-7. **Mobile integration:** Android application/node using the stable portable contracts.
-8. **Hardening and release:** signed images, security updates, recovery path and supported-device matrix.
+~~~text
+Alphex-OS/
+├── core/
+│   ├── include/alphex/
+│   │   ├── limits.h
+│   │   └── point_projector.h
+│   └── src/point_projector.c
+├── engine/
+│   ├── co_model_scene.h
+│   ├── co_model_scene.c
+│   ├── alphex_ml_governor.c
+│   ├── alphex_stream.c
+│   └── alphex_stream.py
+├── desktop/src/main.c
+├── server/src/main.c
+├── tests/
+│   ├── test_core.c
+│   └── test_projection.c
+├── packaging/docker/
+│   ├── Dockerfile
+│   ├── .dockerignore
+│   └── README.md
+├── kernel/
+│   ├── configs/
+│   ├── scripts/build-alphex-kernel.sh
+│   └── README.md
+├── research/aari-intelligence/
+├── .github/workflows/alphex-os-1.0.yml
+├── config/alphex-1.0-profile.json
+├── Makefile
+└── VERSION
+~~~
 
-## Contributing
+### Target architecture as implementation grows
 
-Architecture proposals, hardware reports, kernel configuration evidence, reproducible benchmarks and verified upstream bug-fix references are welcome.
+This is the intended complete layout. Entries not present in the existing source list above are planned, not existing code.
 
-Before proposing a kernel or system patch, include its upstream source, affected versions, licence, compatibility evidence, tests and rollback plan. Do not copy or automatically apply an upstream patch without checking its licence and validating it against the selected Alphex baseline.
+~~~text
+Alphex-OS/
+├── core/                         # Portable OS core shared by both editions
+│   ├── include/alphex/
+│   ├── src/
+│   │   ├── aari/
+│   │   ├── dsa/
+│   │   ├── security/
+│   │   ├── services/
+│   │   └── common/
+│   ├── contracts/
+│   └── tests/
+├── kernel/                       # Native Linux kernel
+│   ├── configs/x86_64/
+│   ├── configs/arm64/
+│   ├── patches/
+│   └── scripts/
+├── boot/                         # Bootloader, UEFI, initramfs, recovery
+├── rootfs/
+│   ├── common/
+│   ├── desktop/
+│   └── server/
+├── desktop/                      # Edition 1: visible desktop experience
+│   ├── shell/
+│   ├── window-manager/
+│   ├── settings/
+│   ├── display/
+│   └── applications/
+├── server/                       # Edition 2: invisible/headless services
+│   ├── profile/
+│   ├── init/
+│   ├── service-manager/
+│   ├── services/
+│   ├── administration/
+│   └── cli/
+├── platform/
+│   ├── native-linux/             # Native hardware and OS adapters
+│   └── browser-sw/               # Browser deployment of Server OS
+│       ├── register-sw.js        # Initial registration bootstrap
+│       ├── sw.js                 # Service Worker execution host
+│       ├── runtime/
+│       │   ├── wasm-loader.js
+│       │   ├── host-bridge.js
+│       │   ├── request-router.js
+│       │   └── lifecycle.js
+│       ├── wasm/
+│       ├── storage/
+│       ├── offline/
+│       └── config/
+├── build/
+│   ├── native/
+│   ├── browser/
+│   └── toolchains/
+├── packaging/
+│   ├── desktop/
+│   ├── server/
+│   ├── browser/
+│   └── docker/
+├── tests/
+│   ├── core/
+│   ├── native-desktop/
+│   ├── native-server/
+│   └── browser-sw/
+├── docs/
+│   ├── architecture/
+│   ├── desktop-os/
+│   ├── server-os/
+│   ├── browser-runtime/
+│   ├── security/
+│   └── hardware-support/
+└── .github/workflows/
+~~~
+
+### Browser-only Server Runtime
+
+Mobile and PC browsers use the same Server edition runtime. The intended design executes compatible WebAssembly code directly from the Service Worker; it does not add a Dedicated Worker, Docker Engine or remote VPS.
+
+A Service Worker is event-driven and can be terminated while idle. Therefore the browser runtime must persist state in IndexedDB/Cache Storage and recover after restart. It cannot boot the native Linux kernel, bind arbitrary TCP/UDP ports or guarantee 24/7 background execution.
+
+## 5. Build and test the Desktop preview with Docker
+
+Docker is the quickest way to test the current Desktop user-space preview on an existing Linux machine. It shares the host kernel; it is not an OS installer or bootable VM.
+
+### Build
+
+    docker build -f packaging/docker/Dockerfile -t alphex-desktop:1.0 .
+
+### Run CPU-only self-tests
+
+    docker run --rm --memory=128m --memory-swap=128m alphex-desktop:1.0 --self-test
+    docker run --rm --memory=128m --memory-swap=128m alphex-desktop:1.0 --benchmark 2
+
+Expected output contains:
+
+- ALPHEX_DESKTOP_SELF_TEST=PASS
+- renderer=SDL2_SOFTWARE_CPU
+- gpu_required=0
+- projected_points greater than zero
+- version=1.0.0-foundation
+
+### Open the visual preview on Linux with X11
+
+    xhost +SI:localuser:root
+
+    docker run --rm -it --memory=128m --memory-swap=128m \
+      -e DISPLAY="$DISPLAY" \
+      -v /tmp/.X11-unix:/tmp/.X11-unix:ro \
+      alphex-desktop:1.0 --window
+
+    xhost -SI:localuser:root
+
+Press Escape or close the window to exit. Revoke the temporary X11 permission after testing. Wayland and Docker Desktop need different display forwarding.
+
+More details: [Docker Desktop preview guide](packaging/docker/README.md).
+
+## 6. Build and test without Docker
+
+Requirements: GCC/Clang, Make, pkg-config and SDL2 development files.
+
+    make clean release
+
+The build runs:
+- Core resource-budget tests.
+- 3D-to-2D projection tests, including invalid and clipped points.
+- SDL in-memory CPU software-renderer smoke test.
+- Timed CPU renderer benchmark with a 160 FPS cap and measured throughput.
+- Headless Server profile budget self-test.
+
+Build outputs are placed under build/.
+
+## 7. Kernel and native boot status
+
+The kernel directory contains modular Linux configuration candidates and a controlled build script. It does not yet produce a complete bootable Alphex Desktop or Server image.
+
+The kernel build blueprint defaults to two parallel jobs and supports an explicit bounded setting:
+
+    ./kernel/scripts/build-alphex-kernel.sh --dry-run
+    ./kernel/scripts/build-alphex-kernel.sh --source ./linux-lts --jobs 2
+
+A complete native release still needs a pinned Linux revision, validated architecture-specific configuration, bootloader, initramfs, root filesystem, package/update mechanism, recovery image and real hardware testing.
+
+## 8. Development roadmap
+
+1. **Foundation:** shared contracts, CPU point projection, software renderer, headless profile smoke test and Docker preview.
+2. **Native Desktop OS:** pinned kernel, bootloader, rootfs, desktop shell, input/display drivers and recovery.
+3. **Native Server OS:** the same core with headless init, service manager, storage, networking and secure administration.
+4. **AARI integration:** telemetry, DSA-1 analysis, DSA-2 scheduling, policy gate, audit and checkpoint recovery.
+5. **Co-Model integration:** replace the deterministic scene provider with a validated Co-Model dot/scene stream; measure CPU and memory costs.
+6. **Browser Server Runtime:** compile portable Server core to WebAssembly and execute from Service Worker; implement offline preparation and restart-safe storage.
+7. **Hardware/browser validation:** benchmark memory, disk, FPS, latency, restart behavior and compatibility on actual PC, server and mobile devices.
+8. **Release hardening:** signed native images, updates, security review, reproducible builds and rollback.
+
+## 9. Performance and release honesty
+
+- **160 FPS** is a renderer cap and 6.25 ms frame-time target, not a universal guarantee.
+- **1 FPS** is the minimum measured acceptance target for a specific scene/device combination.
+- Software rendering moves the 3D-to-2D projection and pixel work to the CPU; it does not make complex 3D workloads free.
+- AARI's 128 MiB core target does not mean arbitrary AI models, compilers, games or every OS process fit inside 128 MiB.
+- The current Co-Model scene source is deterministic demo geometry, not a trained model.
+- Docker self-tests do not prove bootability, native driver compatibility, system-wide RAM compliance or that Alphex is better than Windows or every Linux distribution.
+- Publish measured results per device and workload. Do not claim universal superiority without reproducible independent benchmarks.
 
 ## Maintainer
 
@@ -100,4 +283,4 @@ Created and maintained by [@NepsenX](https://github.com/NepsenX).
 
 ---
 
-**Built for longevity. Engineered for constrained devices. Designed to work across platforms.**
+**Alphex OS 1.0 Foundation — two editions, one shared core, CPU-first rendering, measurable resource limits.**

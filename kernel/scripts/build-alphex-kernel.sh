@@ -1,23 +1,20 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Alphex-Kernel modular configuration & build script (blueprint)
-# Merges all independent config parts in kernel/configs/ onto a Linux LTS tree.
-
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-KERNEL_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
-CONFIG_DIR="${KERNEL_DIR}/configs"
-
+# Build only from a caller-supplied, reviewed Linux source tree.
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+KERNEL_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+CONFIG_DIR="$KERNEL_DIR/configs"
 SOURCE_DIR=""
 DRY_RUN=false
+JOBS=2
 
 usage() {
   cat <<EOF
 Usage: $(basename "$0") [OPTIONS]
-
-Options:
   --source <path>   Path to extracted Linux LTS source directory
-  --dry-run         Show planned steps and config fragments without building
+  --jobs <N>        Maximum parallel build jobs (default: 2)
+  --dry-run         Show planned steps without building
   -h, --help        Show this help message
 EOF
 }
@@ -25,7 +22,13 @@ EOF
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --source)
-      SOURCE_DIR="${2:-}"
+      [[ $# -ge 2 ]] || { echo "Missing value for --source" >&2; exit 2; }
+      SOURCE_DIR="$2"
+      shift 2
+      ;;
+    --jobs)
+      [[ $# -ge 2 ]] || { echo "Missing value for --jobs" >&2; exit 2; }
+      JOBS="$2"
       shift 2
       ;;
     --dry-run)
@@ -39,50 +42,49 @@ while [[ $# -gt 0 ]]; do
     *)
       echo "Unknown option: $1" >&2
       usage
-      exit 1
+      exit 2
       ;;
   esac
 done
 
-FRAGMENTS=("${CONFIG_DIR}"/*.config)
+if [[ ! "$JOBS" =~ ^[1-9][0-9]*$ ]] || (( JOBS > 64 )); then
+  echo "Error: --jobs must be an integer from 1 through 64." >&2
+  exit 2
+fi
 
-echo "=== Alphex-Kernel Build Blueprint ==="
-echo "Config fragments (${#FRAGMENTS[@]}):"
-for frag in "${FRAGMENTS[@]}"; do
-  echo "  - $(basename "${frag}")"
-done
+shopt -s nullglob
+fragment_count=0
+for frag in "$CONFIG_DIR"/*.config; do fragment_count=$((fragment_count + 1)); done
+if (( fragment_count == 0 )); then
+  echo "Error: no kernel config fragments found in $CONFIG_DIR." >&2
+  exit 1
+fi
 
-if [[ "${DRY_RUN}" == true ]]; then
-  echo ""
-  echo "[dry-run] Would run:"
-  echo "  1. make -C <linux-lts> defconfig"
-  echo "  2. <linux-lts>/scripts/kconfig/merge_config.sh -m .config ${FRAGMENTS[*]}"
-  echo "  3. make -C <linux-lts> olddefconfig"
-  echo "  4. make -C <linux-lts> -j\$(nproc) bzImage modules"
+echo "=== Alphex-Kernel Build ==="
+echo "Build jobs: $JOBS"
+echo "Config fragments ($fragment_count):"
+for frag in "$CONFIG_DIR"/*.config; do echo "  - $(basename "$frag")"; done
+
+if [[ "$DRY_RUN" == true ]]; then
+  echo "[dry-run] make -C <linux-lts> defconfig"
+  echo "[dry-run] merge reviewed Alphex config fragments"
+  echo "[dry-run] make -C <linux-lts> olddefconfig"
+  echo "[dry-run] make -C <linux-lts> -j$JOBS bzImage modules"
   exit 0
 fi
 
-if [[ -z "${SOURCE_DIR}" || ! -d "${SOURCE_DIR}" ]]; then
-  echo "Error: Please pass a valid Linux LTS source directory via --source <path>." >&2
+if [[ -z "$SOURCE_DIR" || ! -d "$SOURCE_DIR" ]]; then
+  echo "Error: pass a valid Linux source directory using --source <path>." >&2
+  exit 2
+fi
+if [[ ! -x "$SOURCE_DIR/scripts/kconfig/merge_config.sh" ]]; then
+  echo "Error: merge_config.sh not found in $SOURCE_DIR." >&2
   exit 1
 fi
 
-if [[ ! -x "${SOURCE_DIR}/scripts/kconfig/merge_config.sh" ]]; then
-  echo "Error: merge_config.sh not found in ${SOURCE_DIR}." >&2
-  exit 1
-fi
-
-echo ""
-echo "Generating base defconfig..."
-make -C "${SOURCE_DIR}" defconfig
-
-echo "Merging Alphex-Kernel modular fragments..."
-"${SOURCE_DIR}/scripts/kconfig/merge_config.sh" -m -O "${SOURCE_DIR}" "${SOURCE_DIR}/.config" "${FRAGMENTS[@]}"
-
-echo "Resolving dependencies..."
-make -C "${SOURCE_DIR}" olddefconfig
-
-echo "Starting build..."
-make -C "${SOURCE_DIR}" -j"$(nproc)" bzImage modules
-
-echo "Done! Alphex-Kernel build completed."
+make -C "$SOURCE_DIR" defconfig
+"$SOURCE_DIR/scripts/kconfig/merge_config.sh" -m -O "$SOURCE_DIR" \
+  "$SOURCE_DIR/.config" "$CONFIG_DIR"/*.config
+make -C "$SOURCE_DIR" olddefconfig
+make -C "$SOURCE_DIR" -j"$JOBS" bzImage modules
+echo "Kernel build completed. No kernel was installed."

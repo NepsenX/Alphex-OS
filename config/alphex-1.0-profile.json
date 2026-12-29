@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "version": "1.0.0-foundation",
+  "status": "acceptance-target",
+  "system": {
+    "ram_limit_bytes": 134217728,
+    "persistent_image_limit_bytes": 209715200,
+    "gpu_required": false,
+    "cpu_policy": "use only host capacity permitted by OS policy"
+  },
+  "graphics": {
+    "pipeline": "cpu-3d-point-to-2d-software-rendering",
+    "scene_input": "point-array",
+    "projection": "perspective",
+    "minimum_acceptance_fps": 1,
+    "maximum_fps_cap": 160,
+    "frame_budget_ns_at_cap": 6250000,
+    "gpu_required": false,
+    "current_scene_provider": "deterministic-demo-not-trained-comodel"
+  },
+  "editions": {
+    "desktop": {
+      "presentation": "visual",
+      "renderer": "cpu-software"
+    },
+    "server": {
+      "presentation": "headless",
+      "native_target": true,
+      "browser_deployment": true
+    }
+  },
+  "browser_server_runtime": {
+    "execution_host": "service-worker",
+    "wasm": true,
+    "dedicated_worker_required": false,
+    "docker_required": false,
+    "offline_preparation_required": true,
+    "persistent_state_required": true,
+    "always_on_execution_guaranteed": false
+  }
+}
