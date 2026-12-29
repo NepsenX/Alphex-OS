@@ -31,6 +31,21 @@ def _fits(requirements: dict[str, Any], device: dict[str, Any]) -> tuple[bool, l
             reasons.append("gpu_memory_insufficient")
     required_arches = requirements.get("supported_architectures")
     arch = device.get("architecture")
+    workload_key = str(requirements.get("benchmark_key") or requirements.get("name") or "")
+    minimum_fps = requirements.get("minimum_fps")
+    if minimum_fps is not None:
+        measured_fps = (device.get("measured_fps_by_workload") or {}).get(workload_key)
+        if measured_fps is None:
+            reasons.append("fps_benchmark_unknown")
+        elif float(measured_fps) < float(minimum_fps):
+            reasons.append("fps_target_not_met")
+    minimum_tokens = requirements.get("minimum_tokens_per_second")
+    if minimum_tokens is not None:
+        measured_tokens = (device.get("measured_tokens_per_second_by_model") or {}).get(workload_key)
+        if measured_tokens is None:
+            reasons.append("tokens_per_second_benchmark_unknown")
+        elif float(measured_tokens) < float(minimum_tokens):
+            reasons.append("tokens_per_second_target_not_met")
     if required_arches:
         if not arch:
             reasons.append("device_architecture_unknown")
@@ -42,6 +57,8 @@ def _fits(requirements: dict[str, Any], device: dict[str, Any]) -> tuple[bool, l
             "required_gpu_unavailable",
             "gpu_memory_insufficient",
             "unsupported_device_architecture",
+            "fps_target_not_met",
+            "tokens_per_second_target_not_met",
         }
         for reason in reasons
     )
