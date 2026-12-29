@@ -55,7 +55,7 @@ The strict budget applies to the **AARI core process**, not the whole operating 
 | CPU allocation | May use the maximum CPU capacity permitted by the host/device; no fixed 0.1-CPU ceiling or GPU |
 | GPU | None |
 
-A Linux kernel, complete desktop, Android framework or full browser cannot fit inside 20 MiB. CPU use may scale up to the maximum available CPU capacity permitted by host/device policy. There is no fixed 0.1-CPU ceiling. No GPU is used. Helper tools such as compilers and test runners have separately measured budgets. All resource claims must be measured.
+A Linux kernel, complete desktop, Android framework or full browser cannot fit inside 128 MB. CPU use may scale up to the maximum available CPU capacity permitted by host/device policy. There is no fixed 0.1-CPU ceiling. No GPU is used. Helper tools such as compilers and test runners have separately measured budgets. All resource claims must be measured.
 
 ## Repository map
 
