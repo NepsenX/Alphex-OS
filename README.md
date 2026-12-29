@@ -50,12 +50,12 @@ The strict budget applies to the **AARI core process**, not the whole operating 
 
 | Resource | Target |
 |---|---:|
-| AARI peak resident memory | 20 MiB |
+| AARI peak resident memory | 128 MB maximum |
 | AARI local package/state | 200 MB |
-| CPU allocation range | Starts from at least 0.1 CPU and may scale up to the maximum CPU capacity made available by the host/device; no GPU |
+| CPU allocation | May use the maximum CPU capacity permitted by the host/device; no fixed 0.1-CPU ceiling or GPU |
 | GPU | None |
 
-A Linux kernel, complete desktop, Android framework or full browser cannot fit inside 20 MiB. The 0.1 CPU figure is a minimum starting allocation, not a maximum quota: AARI/DSA may scale CPU use up to the maximum available CPU allowed by the host/device policy. No GPU is used. Helper tools such as compilers and test runners have separately measured budgets. All resource claims must be measured.
+A Linux kernel, complete desktop, Android framework or full browser cannot fit inside 20 MiB. CPU use may scale up to the maximum available CPU capacity permitted by host/device policy. There is no fixed 0.1-CPU ceiling. No GPU is used. Helper tools such as compilers and test runners have separately measured budgets. All resource claims must be measured.
 
 ## Repository map
 
