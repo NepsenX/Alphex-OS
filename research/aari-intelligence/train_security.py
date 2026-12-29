@@ -279,7 +279,7 @@ def train(dataset_dict, output_dir: Path) -> dict:
 def synthetic_self_test(output_dir: Path) -> dict:
     from datasets import Dataset, DatasetDict
     rows = []
-    for i in range(240):
+    for i in range(900):
         vulnerable = i % 2 == 1
         code = (
             "function parseInput(value) { return validateSchema(value); }"
