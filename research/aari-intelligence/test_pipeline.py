@@ -253,7 +253,7 @@ class WorkloadRoutingTests(unittest.TestCase):
             "kind": "game",
             "benchmark_key": "gta-vi-target-build",
             "peak_ram_bytes": 8 * 1024**3,
-            "storage_bytes": 120 * 1024**3,
+            "storage_bytes": 80 * 1024**3,
             "required_cpu_cores": 4,
             "requires_gpu": True,
             "peak_vram_bytes": 4 * 1024**3,
