@@ -18,16 +18,32 @@ jobs:
           chmod +x kernel/scripts/build-alphex-kernel.sh
           ./kernel/scripts/build-alphex-kernel.sh --dry-run
 
-      - name: Build and run C Out-of-Core Streaming Engine
+      - name: Build and run bounded C streaming demonstration
         run: |
-          gcc -O3 -Wall -Wextra engine/alphex_stream.c -o /tmp/alphex_stream
+          gcc -O2 -Wall -Wextra -Werror engine/alphex_stream.c -o /tmp/alphex_stream
           /tmp/alphex_stream 256 16 16
+          if /tmp/alphex_stream 256 16 0; then
+            echo "Expected zero tile_rows to fail validation"
+            exit 1
+          fi
+          if /tmp/alphex_stream 999999 16 16; then
+            echo "Expected oversized dim to fail validation"
+            exit 1
+          fi
 
-      - name: Build and run C Tiny ML Resource Governor
+      - name: Build and run advisory resource-risk demonstration
         run: |
-          gcc -O3 -Wall -Wextra engine/alphex_ml_governor.c -lm -o /tmp/alphex_ml_governor
+          gcc -O2 -Wall -Wextra -Werror engine/alphex_ml_governor.c -lm -o /tmp/alphex_ml_governor
           /tmp/alphex_ml_governor
 
-      - name: Run Python Out-of-Core Streaming reference demo
+      - name: Run bounded Python streaming reference
         run: |
           python3 engine/alphex_stream.py --dim 128 --layers 8 --tile-rows 16
+          if python3 engine/alphex_stream.py --dim 128 --layers 8 --tile-rows 0; then
+            echo "Expected zero tile_rows to fail validation"
+            exit 1
+          fi
+          if python3 engine/alphex_stream.py --dim 999999 --layers 8 --tile-rows 16; then
+            echo "Expected oversized dim to fail validation"
+            exit 1
+          fi
