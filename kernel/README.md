@@ -1,68 +1,57 @@
-# ⚡ Alphex-Kernel
+# Alphex-Kernel
 
-> **A modular, Linux-LTS-based kernel configuration and optimization blueprint engineered specifically for legacy and ultra-low-spec devices.**
+> A modular Linux LTS configuration and validation project for supported Alphex hardware.
 
-Rather than reinventing a monolithic kernel from scratch, **Alphex-Kernel** combines the proven stability and hardware compatibility of **Linux LTS** with a **composable, part-by-part optimization architecture** inspired by the best open-source kernel engineering ideas across the Linux ecosystem.
+Alphex-Kernel is based on upstream Linux. It does not attempt to invent a new kernel. The repository contains configuration fragments and a reference build script; they are **not yet a validated production kernel or downloadable image**.
 
----
+## Configuration fragments
 
-## 🧩 Modular Architecture ("Many Parts → One Kernel")
+| Part | File | Intent | Validation required |
+|---|---|---|---|
+| 1 | `01-minimal-core.config` | Modules, cgroups v2 and minimal core settings | Check exact target architecture and Kconfig support |
+| 2 | `02-memory-efficiency.config` | MGLRU, zram/zswap, PSI and reclaim-related options | Benchmark combinations; do not assume every feature improves every device |
+| 3 | `03-scheduler-latency.config` | Preemption, timer and CPU-frequency options | Compare latency, throughput and power on target hardware |
+| 4 | `04-storage-io.config` | Block I/O schedulers and filesystems | Select per storage controller and filesystem |
+| 5 | `05-security-trim.config` | Kernel hardening and access-control frameworks | Confirm dependencies and security profile |
+| 6 | `06-drivers-hardware.config` | Graphics, network, storage, USB and audio drivers | Split into x86_64 / ARM64 and device-specific profiles |
+| 7 | `07-kspp-hardening.config` | Additional KSPP-inspired hardening options | Validate symbol availability and overhead on the pinned kernel |
 
-Each subsystem lives in its own independent configuration fragment under `kernel/configs/`. This makes **Alphex-Kernel** easy to audit, benchmark, swap, and tune without breaking the rest of the kernel.
+Do not enable all experimental or optional features by default. In particular, memory compression, page deduplication, transparent huge pages and hardening options must be benchmarked as individual profile changes and as combinations.
 
-```mermaid
-flowchart TB
-    LTS["Linux LTS Base Source"] --> P1["Part 1: Minimal Core<br/>01-minimal-core.config"]
-    LTS --> P2["Part 2: Memory Engine<br/>02-memory-efficiency.config"]
-    LTS --> P3["Part 3: Scheduler & Latency<br/>03-scheduler-latency.config"]
-    LTS --> P4["Part 4: Storage & I/O<br/>04-storage-io.config"]
-    LTS --> P5["Part 5: Security & Stability<br/>05-security-trim.config"]
-    LTS --> P6["Part 6: Drivers & Hardware<br/>06-drivers-hardware.config"]
-    P1 & P2 & P3 & P4 & P5 & P6 --> MERGE["merge_config.sh<br/>(build-alphex-kernel.sh)"]
-    MERGE --> OUT["⚡ Alphex-Kernel Image"]
-```
+## Build requirements
 
----
+The current script is an early reference blueprint. Before production use it needs:
 
-## 🔬 The 6 Core Parts
+- a pinned upstream Linux commit/tag;
+- explicit `ARCH` and optional `CROSS_COMPILE` support;
+- a validated `--jobs N` build limit instead of unrestricted `nproc`;
+- Kconfig-fragment validation and a saved resolved `.config`;
+- recorded compiler/tool versions and source revision;
+- reproducible output, package/signing steps and recovery image;
+- CI tests for the supported architectures.
 
-| Part | File | What It Does | Open-Source Inspiration |
-| :--- | :--- | :--- | :--- |
-| **1. Minimal Core** | `configs/01-minimal-core.config` | Trims unnecessary debug symbols, legacy subsystems, and unused features to shrink kernel size and boot time. | Alpine Linux & minimal embedded Linux builds |
-| **2. Memory Engine** | `configs/02-memory-efficiency.config` | Enables **MGLRU** (Multi-Gen LRU), **zram** (`zstd` + writeback), **zswap**, **THP (`madvise`)**, **KSM**, and **PSI** so 1–8 GB RAM systems stay responsive under heavy multitasking. | Android Low Memory Killer / ChromeOS MGLRU / zram tuning |
-| **3. Scheduler & CPU** | `configs/03-scheduler-latency.config` | Configures responsive desktop scheduling (`PREEMPT_DYNAMIC`), tickless idle (`NO_HZ_IDLE`), `HZ_300`, `SCHED_AUTOGROUP`, and modern CPU frequency scaling (`schedutil`, Intel/AMD p-state). | Linux `EEVDF`, Liquorix / XanMod / CachyOS latency ideas |
-| **4. Storage & I/O** | `configs/04-storage-io.config` | Enables **BFQ** (ideal for spinning HDDs & slow eMMC) and **Kyber** (for SSDs/NVMe), plus lightweight filesystems (`ext4`, `f2fs`, `squashfs`). | Desktop Linux HDD/eMMC responsiveness tuning |
-| **5. Security & Stability** | `configs/05-security-trim.config` | High-end hardening (`SECCOMP`, `FORTIFY_SOURCE`, `HARDENED_USERCOPY`, `INIT_ON_ALLOC`, `AppArmor`, `Landlock`, KASLR) + hang/lockup recovery (`PANIC_TIMEOUT`), while stripping heavy debug bloat. | Hardened enterprise LTS defaults |
-| **6. Drivers & Hardware** | `configs/06-drivers-hardware.config` | Modular loadable drivers for Intel/AMD graphics, common Wi-Fi & Ethernet chipsets, SATA/NVMe/eMMC storage, USB/HID, and Intel HDA/Realtek audio. | Debian / Fedora / Arch LTS hardware compatibility |
+Build on a development or CI machine. AARI's 0.1-CPU runtime quota is not a kernel-build target.
 
----
-
-## 🚧 Future Experimental Parts (Planned)
-
-Ideas we plan to explore and benchmark as separate opt-in fragments/patches:
-
-- **Part 6 — Smart Foreground Boost:** Userspace daemon leveraging **PSI** (`/proc/pressure/memory`) + `cgroups v2` to automatically deprioritize idle browser tabs when memory pressure rises.
-- **Part 7 — Optional BORE Scheduler Patch:** Community-maintained Burst-Oriented Response Enhancer patch for interactive desktop smoothness.
-- **Part 8 — Hardware-Specific Profiles:** Separate config overlays for **Ultra-Low-Spec (1–2 GB RAM)**, **Legacy Laptop (2–4 GB RAM)**, and **Revival Workstation (4–8 GB RAM)**.
-- **Part 9 — Reproducible CI Builds:** Automated GitHub Actions workflow to build, test, and benchmark each kernel revision.
-
----
-
-## 🛠️ How to Use the Build Blueprint
-
-> [!NOTE]
-> The build script is a **reference blueprint** for compiling on a Linux host with standard kernel build dependencies (`gcc`, `make`, `bison`, `flex`, `libssl-dev`, `libelf-dev`, `bc`).
+## Safe workflow
 
 ```bash
-# Inspect what the script will do (safe dry-run, no compilation)
+# Inspect the current blueprint only
 ./kernel/scripts/build-alphex-kernel.sh --dry-run
 
-# On a Linux build machine with source extracted at ./linux-lts:
+# Build only after selecting and reviewing an exact upstream Linux source tree
 ./kernel/scripts/build-alphex-kernel.sh --source ./linux-lts
 ```
 
----
+Do not install an unverified kernel on a primary device. Test first in a disposable VM or spare supported device, preserve a known-good boot entry and confirm recovery.
 
-## 📜 Disclaimer
+## Upstream references
 
-**Alphex-Kernel** is an active design and engineering blueprint in its early stage. Always benchmark changes on target hardware before adopting any configuration in production or commercial deployments.
+- Linux kernel: https://github.com/torvalds/linux
+- Kernel docs: https://docs.kernel.org/
+- Kernel releases / LTS status: https://www.kernel.org/category/releases.html
+- Buildroot: https://github.com/buildroot/buildroot
+- Yocto / OpenEmbedded: https://www.yoctoproject.org/
+
+## Status
+
+The fragments and build script are under active evaluation. A config is not considered supported until CI confirms it against the pinned source and hardware testing records the actual result.
