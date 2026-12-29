@@ -24,6 +24,7 @@ debug_model = load("aari_train_debug", "train_debug_triage.py")
 security_policy = load("aari_security_policy", "security_policy.py")
 repair_gate = load("aari_repair_gate", "repair_gate.py")
 workload_router = load("aari_workload_router", "workload_router.py")
+repair_ranker = load("aari_repair_ranker", "train_repair_ranker.py")
 
 
 class ResourcePredictorTests(unittest.TestCase):
@@ -245,6 +246,35 @@ class WorkloadRoutingTests(unittest.TestCase):
             },
         }
         self.assertEqual(workload_router.route_workload(workload, self.base_device())["route"], "AUTHORIZED_REMOTE")
+
+
+class RepairRankerTests(unittest.TestCase):
+    def test_license_filter_requires_explicit_permissive_row_license(self):
+        self.assertTrue(repair_ranker.approved_row_license("MIT"))
+        self.assertTrue(repair_ranker.approved_row_license("Apache-2.0 OR MIT"))
+        self.assertFalse(repair_ranker.approved_row_license(None))
+        self.assertFalse(repair_ranker.approved_row_license("other"))
+        self.assertFalse(repair_ranker.approved_row_license("GPL-3.0-only"))
+
+    def test_pair_builder_never_uses_unapproved_source_code(self):
+        rows = [{
+            "row_licence": "other",
+            "prompt": "fix bug",
+            "buggy": "bad code",
+            "solution": "good code",
+            "source_repo": "example/project",
+        }]
+        texts, labels, groups, stats = repair_ranker.build_examples(rows)
+        self.assertEqual(texts, [])
+        self.assertEqual(labels.tolist(), [])
+        self.assertEqual(groups.tolist(), [])
+        self.assertEqual(stats["skipped_unapproved_row_license"], 1)
+
+    def test_repair_ranker_smoke_is_explicitly_synthetic(self):
+        with tempfile.TemporaryDirectory() as folder:
+            metrics = repair_ranker.self_test(Path(folder))
+            self.assertEqual(metrics["status"], "SYNTHETIC_SMOKE_ONLY")
+            self.assertIn("held_out_test", metrics)
 
 
 if __name__ == "__main__":
