@@ -12,22 +12,26 @@ Dataset: ayshajavd/code-security-vulnerability-dataset
 - The card says it aggregates BigVul, a CWE-enriched BigVul/PrimeVul set, another multi-language set, and CyberNative DPO data.
 - **Provenance caveat:** the card does not provide a per-record source-project licence manifest. A repository-level Apache-2.0 declaration cannot automatically relicense third-party source snippets. Train only as an explicitly labelled research experiment; do not redistribute the source data or promote the model to product use until source rights are audited.
 - The model is a compact text/code-feature classifier. It ranks risk; it does not prove safety and cannot authorize or modify privileged code.
+- Training pins dataset revision `9b2f327f6b8bfab9a81411b6e582dd7119c18542` and reads the original train/validation/test Parquet files through Polars after the previous PyArrow conversion path failed.
 - The model's output action is always REVIEW_ONLY. Deterministic checks and a human/policy gate decide whether a change is blocked or quarantined.
 
 Source: https://huggingface.co/datasets/ayshajavd/code-security-vulnerability-dataset
 
-## Track DBG-01 — diagnostic triage
+## Track DBG-02 — repair candidate ranking
 
-Dataset: stindardlogic/code-debugging-sft-50k
+Dataset: `Emulated-Inc/python-program-repair-training-pool`
 
-- Dataset card declares Apache-2.0.
-- Dataset Viewer reports 50,000 training examples.
-- The card describes five programming languages and 14 bug categories.
-- The card tags and describes the examples as synthetic; the pipeline uses only the first user/human message plus the metadata bug category. It does not train on assistant answers or assistant reasoning.
-- This is a triage classifier, not a code-generation model. A separate code-reasoning worker must propose patches, which are validated in an isolated workspace.
-- A synthetic test result cannot be advertised as real-world debugger accuracy.
+- The dataset card reports 116,296 normalized broken/fixed program pairs across collected human fixes and two generated bug-source families.
+- The repository pins revision `7f243c01bf3f3b57a550396fb1a0fb3aead4d8fd`.
+- The pool declares CC-BY-4.0, but its own card states that source-repository licences govern the actual code. Training therefore filters on the per-row `row_licence` field and accepts only a strict allowlist of permissive licence identifiers. Missing/unknown/other/copyleft entries are excluded.
+- `train_repair_ranker.py` trains a CPU-only pair ranker on each bug report + buggy/solution candidate. Projects are group-split by source repository to reduce leakage.
+- `score_repair_candidate.py` returns a review score for a proposed patch. It does not generate code, apply changes, or prove that the patch works.
+- A high ranker score is only one signal. Required tests, static/security checks, the repair gate, rollback, and reviewer approval remain mandatory.
+- This replaces the earlier DBG-01 50K prompt classifier as the main debugging research path; DBG-01 remains a synthetic category-triage experiment only and is not a production debugger.
 
-Source: https://huggingface.co/datasets/stindardlogic/code-debugging-sft-50k
+Sources:
+- https://huggingface.co/datasets/Emulated-Inc/python-program-repair-training-pool
+- https://huggingface.co/datasets/Precise-Debugging-Benchmarking/PDB-Single
 
 ## Track RDP-02 — resource-demand estimation
 
