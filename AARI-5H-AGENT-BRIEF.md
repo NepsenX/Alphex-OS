@@ -1,269 +1,457 @@
-# AARI — Five-Hour Research, Dataset and Prototype Mission
-## Alphex OS | Agent brief
+# AARI — Five-Hour Research, Source Catalogue and Tiny-Model Mission
+## Alphex OS | Instructions for a small task agent
 
-**Objective:** Research public data and open-source engineering, build a reproducible baseline pipeline, train/evaluate a compact model if possible, and deliver verified artifacts. Maximum time: five hours.
+**Maximum run time:** 5 hours  
+**Primary job:** research, catalogue, verify, build a clean dataset inventory and train/evaluate a compact model only when suitable real data and compute are available.  
+**Do not:** claim that Alphex OS is complete, change the kernel, apply upstream patches, or invent model/data metrics.
 
-## 1. AARI mission
+---
 
-AARI (Alphex Adaptive Resource Intelligence) is the compact intelligence and system-management layer of Alphex OS. It should monitor system health, predict resource pressure, split large jobs into bounded segments, diagnose code/configuration failures, propose and test reversible repairs, and classify potentially malicious or unauthorized code/tools.
+## 0. Read this first — mission in simple words
 
-AARI is not allowed unrestricted kernel authority. Its predictions are advisory. Deterministic policy, kernel safeguards, tests, permissions and rollback decide what can happen. Never claim it can guarantee zero bugs or zero security incidents.
+You are a small language model executing a structured engineering assignment. You are not the final authority for Alphex OS architecture. Follow the steps in order. Work in small batches. Save evidence after each phase. When you cannot verify something, write **UNKNOWN** or **NOT VERIFIED** instead of guessing.
 
-The executing agent may be a small language model. Follow the phases, keep a timestamped work log, and prefer verifiable evidence over speculation.
+Alphex needs one portable intelligence layer for three environments:
 
-## 2. Hard target budget
+1. **Desktop:** native Linux OS. The Linux kernel controls hardware and processes; a Linux distribution supplies the user space.
+2. **Mobile:** first integrate with supported Android devices using Android APIs. Android is already a Linux-based software stack, but device kernels, drivers, bootloaders and vendor interfaces vary.
+3. **Alphex Server OS:** the product name for a browser-hosted P2P peer runtime. It uses a Service Worker and browser APIs; it is not a conventional always-running Linux server. An idle Service Worker can be terminated and restarted, so it must persist state and resume tasks.
 
-| Resource | Target |
-|---|---:|
-| AARI process RAM | 20 MB maximum |
-| AARI local storage | 200 MB maximum |
-| CPU quota | 0.1 CPU average |
-| GPU | None |
+Important corrections:
 
-The 20 MB limit applies to the AARI process, not the complete Linux OS, desktop, browser or VM. A full Linux desktop cannot realistically fit in 20 MB RAM. Measure AARI separately. A 0.1 CPU quota means an average equivalent to 10% of one logical CPU; measure it over a documented window.
+- **VCloud is a browser Service Worker-based runtime/workspace component. It is not a VPS, physical server or conventional VM.**
+- **Do not add a Blackhole SW layer.** Co-Model integrates through native and browser adapters.
+- No central application backend is intended for normal peer data processing. However, a P2P connection still needs a peer-discovery/signaling and ICE configuration strategy. Do not claim that a domain name alone connects all users.
+- AARI coordinates the system. It does not receive unrestricted kernel privileges. The OS policy gate always has final authority.
+- DSA means **Dynamic Segmentation Algorithm**: split work into bounded pieces, checkpoint, verify and resume.
+- The requested 20 MiB RAM / 200 MB local storage / 0.1 CPU / no GPU budget applies to the **AARI core process**, not the complete Linux OS, Android platform, browser or desktop. 0.1 CPU means about 10% of one logical CPU on average, not full CPU access.
+- Full code repair cannot be assumed to run entirely inside that tiny budget. AARI can triage, coordinate compilers/tests, use safe templates and request a separately budgeted Co-Model/Oracus worker when available.
 
-The five-hour agent may use its own available compute for offline research/training. Do not assume its training environment has the target runtime budget. If suitable data or compute is unavailable, prepare the pipeline and report that no model was trained. Never fabricate model artifacts or metrics.
+Repository files to read:
 
-## 3. Remote storage
+- `README.md`
+- `ARCHITECTURE.md`
+- `ENGINE-AUDIT.md`
+- `kernel/README.md`
+- `kernel/configs/*.config`
+- `kernel/scripts/build-alphex-kernel.sh`
+- `engine/alphex_ml_governor.c`
+- `engine/alphex_stream.c`
+- `engine/alphex_stream.py`
 
-BasePic, ImgBasket and TempFile.org are candidate external services, not guaranteed infinite storage. Verify quotas, API access, terms, availability, file limits and retention.
+The audit document contains known issues. Confirm them; do not silently assume they are fixed.
 
-- Keep a local manifest with URL, checksum, size, MIME type, license, source and retention class.
-- Never upload credentials, private keys, private user data or unredacted security logs.
-- Temporary hosting must not be the only canonical copy of essential artifacts.
-- Respect provider terms and rate limits; use retry backoff and resumable transfers.
-- Enforce the 200 MB local cap. Mark unverified provider capabilities UNVERIFIED.
+## 1. Your five-hour goal
 
-## 4. AARI modules
+At the end of five hours, deliver a verified research package that answers:
 
-1. **Telemetry Collector:** approved metrics only — PSI, /proc, cgroup v2, CPU, memory, swap, I/O, process metadata, temperature and power where available. No keystrokes, credentials or unrelated private content.
-2. **Feature Processor:** validate, normalize, timestamp, bound and version inputs; detect missing, stale and malformed samples.
-3. **Pressure Predictor:** memory/CPU/I/O pressure classification and investigate 5–30 second forecasting. Return UNKNOWN when uncertain.
-4. **DSA — Dynamic Segmentation Algorithm:** split jobs into bounded, dependency-aware segments; estimate resource cost; run one segment at a time by default; checkpoint; verify output; resume safely; stop on budget violations or repeated failures. ML estimates cost; deterministic limits enforce the budget.
-5. **Diagnostics and Repair Manager:** reproduce failures in isolation; propose minimal patches; run formatters, compilers, static analysis, unit/integration/regression tests; apply only reversible approved changes; roll back failed changes.
-6. **Security and Code Filter:** classify behavior and context, not keywords alone. Detect indicators of malware, credential theft, unauthorized persistence, destructive behavior and unauthorized remote access. Maintain allowlists for trusted OS components and legitimate administration/security tools. Quarantine uncertain items; never silently delete files or legitimate tools.
-7. **Safety Gate:** separate OBSERVE, RECOMMEND, TEST and APPLY permissions. Require administrator approval for kernel, bootloader, security-policy, filesystem, network and privilege changes.
-8. **Compact Model Runtime:** CPU-only, bounded memory, checksum-verified model updates.
-9. **Health Monitor and Rollback:** monitor liveness, RAM, CPU, correctness and regressions; disable automation and fall back to deterministic policies when needed.
+1. Which upstream OS/kernel/build projects are most useful for Alphex Desktop and Mobile?
+2. Which repositories contain relevant resource-management, scheduler, memory, storage, browser/P2P and test-system ideas?
+3. Which public issue → merged pull request/commit → test chains demonstrate real fixes that might inform Alphex?
+4. Which lawful, public datasets actually exist for resource telemetry, performance, kernel failures, diagnostics and defensive security classification?
+5. Is there enough appropriate labelled data to train a useful compact AARI model?
+6. Can a candidate model be exported to portable C and fit the real budget after measuring it?
+7. What must be implemented in DSA, the debugger, security filter and rollback workflow?
+8. What facts remain unknown and need a human decision?
 
-### Architecture
+Prioritize high-quality evidence over huge unverified lists. A catalogue entry without a verified URL, date/version and licence status is not a verified source.
 
-~~~mermaid
-flowchart TD
- A[Approved telemetry] --> B[Validate and normalize]
- B --> C[Compact feature window]
- C --> D[Pressure and workload prediction]
- D --> E[DSA: segment and budget]
- E --> F[Safety and policy gate]
- F -->|Permitted action| G[Execute in isolation]
- F -->|Uncertain or high impact| H[Quarantine or admin approval]
- G --> I[Verify tests and health]
- I -->|Pass| J[Checkpoint and audit]
- I -->|Fail| K[Rollback and disable automation]
- H --> J
-~~~
+## 2. Rules for a small agent
 
-## 5. ML plan
+Follow these rules literally:
 
-Do not use a large LLM in the 20 MB runtime. Use task-specific compact models.
+- Read the repository documents before searching.
+- Work one category at a time. Save each batch immediately.
+- Use canonical project/repository URLs and exact file/issue/PR/commit links.
+- Record when you checked a page. Do not describe old project status as current without a recent check.
+- A GitHub issue is not proof of a fix. Link the merged PR or commit and the test evidence.
+- A benchmark result is not portable unless hardware, version, options and measurement method are recorded.
+- Check the licence for the exact dataset or code component. If unclear, set `license_status=UNKNOWN` and `permitted_use=catalogue_only`.
+- Do not clone/download entire kernel or distro repositories just to count files. Use APIs, source indexes, release pages and targeted documents.
+- Do not scrape aggressively. Respect API limits, robots rules and project terms. Cache metadata and back off on rate limits.
+- Do not collect private data, credentials, keys, personal records or unredacted system logs.
+- Do not download or execute unknown binaries, live malware or unreviewed kernel patches.
+- Do not modify kernel configs, bootloader settings, security policies or the default branch.
+- Do not auto-merge pull requests or install anything on a real device.
+- Never invent record counts, dataset sizes, labels, licence names, benchmark scores, training completion or model metrics.
+- Mark every result **VERIFIED**, **PARTIAL**, **SYNTHETIC**, **PROPOSED** or **NOT VERIFIED**.
+- If time runs low, reduce the number of records and keep evidence. Do not fabricate a full catalogue.
 
-| Task | Baseline | Alternative |
-|---|---|---|
-| Memory/CPU pressure | Logistic Regression | Small Gradient-Boosted Trees |
-| Resource forecasting | EWMA / linear regression | Small tree model |
-| Workload classification | Rules + Logistic Regression | Small decision tree |
-| Anomaly detection | Robust thresholds / EWMA | Offline-trained Isolation Forest |
-| Code diagnostics | Compiler + static analyzers | Small prioritization classifier |
-| Security filtering | Rules + signatures + metadata | Small supervised classifier |
+## 3. Research priority and source map
 
-**Initial recommendation:** Logistic Regression for pressure classification, EWMA forecasting and deterministic policies. Adopt a more complex model only if held-out tests show meaningful improvement relative to its RAM, CPU and storage cost.
+Research these categories in order. These are starting points, not an instruction to adopt every project.
 
-Training rules:
-- Split data by machine, workload and time to avoid leakage.
-- Keep train, validation and test sets separate.
-- Record dataset/model versions, feature schema, seed, metrics and hardware.
-- Measure actual peak RSS, CPU time, inference latency and model file size.
-- Evaluate precision, recall, F1, confusion matrix, calibration, false-positive rate and out-of-distribution behavior.
-- Synthetic data may test the pipeline but must not be presented as real-world model performance.
-- Do not train on private data or data with unclear provenance/licensing.
+### A. Linux kernel and native OS foundations
 
-## 6. Public datasets and open-source research
+- Linux kernel source: https://github.com/torvalds/linux
+- Linux kernel documentation: https://docs.kernel.org/
+- Active stable/LTS releases: https://www.kernel.org/category/releases.html
+- Buildroot: https://github.com/buildroot/buildroot
+- Buildroot manual: https://buildroot.org/downloads/manual/manual.html
+- OpenEmbedded Core: https://github.com/openembedded/openembedded-core
+- Yocto Project: https://www.yoctoproject.org/ and https://docs.yoctoproject.org/
+- Alpine package/build sources: https://github.com/alpinelinux/aports
+- systemd: https://github.com/systemd/systemd
 
-Catalogue five domains: Linux telemetry; kernel/system failures; performance benchmarks; code diagnostics and verified fixes; security classification and vulnerability metadata.
+Questions: What does each project build? Which architectures does it support? What is its update model? What licence applies? Is it suited to a full desktop, embedded image or build system? What is the maintenance and hardware-compatibility evidence?
 
-Verify availability, schema, date, license, access terms and commercial-use rights before downloading or training.
+### B. Mobile platform
 
-Candidate sources:
-- Linux kernel source/selftests/KUnit: https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/
-- Kernel documentation: https://docs.kernel.org/
-- Linux perf: https://perf.wiki.kernel.org/
-- Phoronix Test Suite: https://github.com/phoronix-test-suite/phoronix-test-suite
-- Intel LKP tests: https://github.com/intel/lkp-tests
+- Android platform architecture: https://developer.android.com/guide/platform
+- Android Open Source Project: https://source.android.com/
+- postmarketOS project: https://postmarketos.org/
+
+Questions: Which parts are Linux kernel, Android framework, HAL, bootloader and device-specific drivers? Which APIs can an application/node use without replacing the device OS? Which mobile devices have explicit port support? Do not claim universal compatibility.
+
+### C. Memory, scheduling, storage and measurement
+
+- Linux PSI documentation: https://docs.kernel.org/accounting/psi.html
+- Linux DAMON: https://docs.kernel.org/mm/damon/
+- sched_ext: https://github.com/sched-ext/scx
 - Linux Test Project: https://github.com/linux-test-project/ltp
+- Intel LKP tests: https://github.com/intel/lkp-tests
+- Phoronix Test Suite: https://github.com/phoronix-test-suite/phoronix-test-suite
 - KernelCI: https://kernelci.org/
-- Syzkaller: https://github.com/google/syzkaller
-- LLVM: https://github.com/llvm/llvm-project
-- Clang Static Analyzer: https://clang.llvm.org/docs/ClangStaticAnalyzer.html
-- CodeQL: https://github.com/github/codeql
-- OSV: https://osv.dev/
-- NVD: https://nvd.nist.gov/
-- CVE Program: https://www.cve.org/
-- EMBER: https://github.com/elastic/ember (verify dataset version/license)
-- CIC datasets: https://www.unb.ca/cic/datasets/ (verify individual terms)
-- Hugging Face Datasets: https://huggingface.co/datasets
-- KML research: https://github.com/sbu-fsl/kernel-ml
-- sched_ext/scx: https://github.com/sched-ext/scx
-- Linux DAMON/DAMOS: https://docs.kernel.org/mm/damon/
-- AutoFDO: https://docs.kernel.org/dev-tools/autofdo.html
-- CachyOS kernel: https://github.com/CachyOS/linux-cachyos
+- syzkaller: https://github.com/google/syzkaller
 
-For GitHub/GitLab, find real issue → merged fix/commit → test evidence chains. Record affected versions, license, upstream status and compatibility. Do not copy whole repositories, automatically cherry-pick patches, or claim a fix applies to Alphex until it builds and passes relevant tests against the selected kernel baseline.
+Questions: Does the source provide a tool, test suite, benchmark, kernel feature or actual labelled dataset? What overhead does it introduce? What kernel version does it require? Is it appropriate for production, experimentation or reference only?
 
-Do not download, execute or redistribute live malware samples for this task. Unknown licensing means catalogue-only.
+Do not assume that enabling every feature improves a device. Look for repeatable comparisons on similar hardware.
 
-### Dataset manifest
+### D. Browser runtime, P2P and VCloud
 
-Create one JSONL record per dataset or shard:
+- Service Worker lifecycle: https://developer.mozilla.org/en-US/docs/Web/API/ServiceWorkerGlobalScope
+- WebRTC peer connections: https://webrtc.org/getting-started/peer-connections
+- WebRTC connectivity and signaling: https://developer.mozilla.org/en-US/docs/Web/API/WebRTC_API/Connectivity
 
-~~~json
+Questions: What can a Service Worker do? When can it be terminated? What must be persisted? What is the browser's limit on background execution? How are peers introduced to one another? Which ICE/STUN/TURN services or peer-mediated alternatives are required? What happens when a user's browser closes or goes offline?
+
+Do not describe a browser Service Worker as a persistent Linux server.
+
+### E. AARI compact ML
+
+- emlearn: https://github.com/emlearn/emlearn
+- emlearn documentation: https://emlearn.readthedocs.io/
+- ONNX Runtime custom/minimal builds: https://onnxruntime.ai/docs/build/custom.html
+
+emlearn is a candidate because it can convert supported models trained in Python to C99 inference code. Confirm the exact model types supported by the version you inspect. Measure the actual exported model; published minimum sizes are not guarantees for Alphex.
+
+Do not use a large general-purpose LLM as the first AARI model. The first model should solve one measurable task.
+
+## 4. Dataset catalogue — what to collect
+
+Create a catalogue of at least **20 dataset candidates** where evidence permits. A candidate is not automatically approved for training.
+
+Target domains:
+
+1. CPU/memory/I/O telemetry and pressure.
+2. Kernel failures, regressions and test reports.
+3. Performance benchmarks with machine metadata.
+4. Compiler/static-analysis diagnostics and verified repair examples.
+5. Defensive security advisories and software-vulnerability metadata.
+
+For each candidate, record:
+
+- canonical URL and host;
+- dataset/project name and owner;
+- domain and intended AARI task;
+- version or retrieval date;
+- exact licence and terms URL, or UNKNOWN;
+- file format and schema summary;
+- record count and size only when measured or published;
+- labels available and how they were produced;
+- hardware/software metadata;
+- known bias, missing fields, duplicates and leakage risk;
+- private/sensitive data review;
+- whether it is approved for training, evaluation, catalogue-only or rejected;
+- retrieval method and SHA-256 when an actual file is downloaded.
+
+**Important distinction:** kernel source code, GitHub issues, pull requests, test tools and benchmark suites are not necessarily training datasets. Catalogue them in the source inventory unless they provide a real labelled dataset with explicit terms.
+
+Never combine train and test examples from the same host/time window if that would leak nearly identical workload patterns.
+
+## 5. Big public-source inventory
+
+Create a target of:
+
+- **80 repository/project records** across Linux, build systems, mobile, desktop, browser/P2P, memory/scheduling, test systems and compact ML;
+- **30 verified issue → merged fix → test evidence chains**;
+- **20 dataset candidates** with licence and schema status.
+
+These are targets, not permission to invent. If you can verify only 35 projects, 8 issue-fix chains or 7 dataset candidates in the time available, deliver those and explain why.
+
+### Repository record format — JSONL
+
+One JSON object per line in `02-project-catalogue.jsonl`:
+
+```json
 {
- "dataset_id": "unique-id",
- "name": "dataset name",
- "domain": "telemetry|kernel_failure|benchmark|code_repair|security",
- "source_url": "canonical URL",
- "version_or_date": "verified release or retrieval date",
- "license": "SPDX identifier or UNKNOWN",
- "terms_url": "license or terms URL",
- "format": "jsonl|csv|parquet|text|other",
- "schema_summary": "short description",
- "record_count": null,
- "size_bytes": null,
- "sensitive_data_review": "passed|pending|rejected",
- "quality_status": "verified|partial|unverified",
- "permitted_use": "training|evaluation|catalogue_only|rejected",
- "checksum_sha256": null,
- "notes": ""
+  "record_id": "proj-0001",
+  "project": "Project name",
+  "repository_url": "https://github.com/owner/repo",
+  "domain": "kernel|build|desktop|mobile|browser|p2p|memory|scheduler|storage|testing|ml",
+  "role": "kernel|distribution|build_system|library|test_suite|benchmark|research",
+  "default_branch": "verified value or UNKNOWN",
+  "latest_checked_commit_or_release": "exact value or UNKNOWN",
+  "last_checked_utc": "ISO-8601 timestamp",
+  "license": "SPDX identifier or UNKNOWN",
+  "license_source_url": "URL",
+  "architectures": ["verified architectures only"],
+  "usefulness_to_alphex": "specific evidence-based explanation",
+  "adoption_class": "evaluate|reference_only|possible_dependency|not_suitable",
+  "integration_cost": "low|medium|high|UNKNOWN",
+  "compatibility_risks": ["specific risks"],
+  "evidence_urls": ["README, docs, release or test links"],
+  "status": "VERIFIED|PARTIAL|NOT VERIFIED"
 }
-~~~
+```
 
-Never invent record counts, sizes, licenses or checksums. Use null/UNKNOWN when not verified.
+Do not copy source code into the catalogue. Record links and a short original summary.
 
-## 7. Repair, security and DSA policy
+### Verified upstream fix record — JSONL
 
-Repair lifecycle:
-1. Detect and capture minimal sanitized evidence.
-2. Classify severity and affected component.
-3. Reproduce in isolation.
-4. Identify likely cause and confidence.
-5. Generate the smallest proposed patch.
-6. Run formatter, compiler, static analysis, unit and regression tests.
-7. Compare against baseline.
-8. Require approval for high-impact changes.
-9. Apply only approved changes.
-10. Monitor and roll back if checks fail.
+One object per confirmed chain in `03-upstream-fix-catalogue.jsonl`:
 
-Severity:
-- **P0:** boot failure, data loss, privilege escalation or security-boundary failure — stop automation and require admin intervention.
-- **P1:** critical service failure or severe regression — roll back to known-good checkpoint when safe.
-- **P2:** contained functional defect — propose and test a patch.
-- **P3:** warning or optimization opportunity — report or queue.
+```json
+{
+  "record_id": "fix-0001",
+  "project": "Project name",
+  "affected_component": "component",
+  "issue_url": "exact issue URL",
+  "fix_pr_or_commit_url": "exact merged PR or commit URL",
+  "fix_status": "merged|released|partially_verified",
+  "affected_versions": "verified range or UNKNOWN",
+  "fixed_version": "exact release or UNKNOWN",
+  "root_cause_category": "memory|scheduler|driver|storage|race|resource_leak|build|other",
+  "test_evidence_url": "CI/test URL or UNKNOWN",
+  "licence": "SPDX or UNKNOWN",
+  "relevance": "how the engineering lesson may apply to Alphex",
+  "porting_warning": "why it cannot be copied blindly",
+  "status": "VERIFIED|PARTIAL"
+}
+```
 
-Never automatically delete suspicious files. Quarantine with evidence and a restore path. Do not classify legitimate debuggers, compilers, penetration-testing tools or administration utilities as malicious solely by name or keyword.
+A fix is VERIFIED only when the issue, accepted fix and relevant test/release evidence can be followed. If any link is absent, mark PARTIAL.
 
-DSA must split work into bounded segments with dependencies, estimate resource use, checkpoint, validate every output, stop on budget violations and resume from valid checkpoints. Parallelize only when dependencies and resource budget permit.
+### Dataset record — JSONL
+
+Use this format in `04-dataset-catalogue.jsonl`:
+
+```json
+{
+  "dataset_id": "data-0001",
+  "name": "Dataset name",
+  "source_url": "canonical source URL",
+  "domain": "telemetry|kernel_failure|benchmark|diagnostics|security",
+  "version_or_date": "verified release/retrieval date or UNKNOWN",
+  "license": "SPDX identifier or UNKNOWN",
+  "terms_url": "exact licence/terms URL",
+  "format": "jsonl|csv|parquet|text|other|UNKNOWN",
+  "schema_summary": "short description",
+  "record_count": null,
+  "size_bytes": null,
+  "labels": "which real labels exist",
+  "hardware_metadata": "available fields or UNKNOWN",
+  "sensitive_data_review": "passed|pending|rejected",
+  "quality_risks": ["bias, leakage, stale data, missing labels, etc."],
+  "permitted_use": "training|evaluation|catalogue_only|rejected",
+  "checksum_sha256": null,
+  "status": "VERIFIED|PARTIAL|NOT VERIFIED"
+}
+```
+
+Use JSON null when an exact count/size/hash is unknown. Do not guess.
+
+## 6. AARI model plan — train only what the data supports
+
+### First model candidates
+
+| Model | Input | Output | Suggested baseline |
+|---|---|---|---|
+| Resource pressure | normalized RAM, PSI, CPU, I/O and swap samples | low / medium / high / UNKNOWN | Small decision tree; compare a linear baseline |
+| Short-horizon pressure | time-window summary | near-future pressure band | EWMA first; compare small regression only if data supports it |
+| Task cost | task class, input bytes, recent measured cost | estimated RAM/time/CPU bucket | Small decision tree/regression |
+| Diagnostic triage | normalized compiler/test error category and context fields | error family / severity suggestion | Deterministic mapping first; small classifier only with labelled examples |
+| Security-policy triage | verified package provenance and approved behaviour metadata | allow / review / deny suggestion | Deterministic rules and signed allowlists; ML must not grant permission |
+
+### Training procedure
+
+1. Inspect the dataset licence and label semantics before using it.
+2. Select one narrow task. Do not train five weak models at once.
+3. Write a feature schema with units, scaling, missing-value rules and version.
+4. Split data by machine/device and time, not random adjacent rows alone.
+5. Keep a final held-out test set untouched until model selection is complete.
+6. Train a simple baseline first.
+7. Compare against a deterministic baseline and a small tree model.
+8. Evaluate precision, recall, F1, confusion matrix, calibration, false negatives and false positives.
+9. Check out-of-distribution inputs. Return UNKNOWN rather than a confident guess.
+10. Export to C using emlearn only if the selected estimator is supported by the inspected version; otherwise document a simple hand-coded inference implementation or choose another proven exporter.
+11. Compare host-language prediction and C prediction on the same test rows.
+12. Measure actual binary size, model size, peak RSS, CPU time and inference latency on a documented target-like environment.
+13. Save the exact random seed, library versions, dataset version, feature schema and model checksum.
+
+**Do not claim a model is trained on real data if only synthetic samples were used.** Synthetic rows are acceptable for testing parsing, serialization and CI, but must be labelled SYNTHETIC and must not appear as real-world accuracy.
+
+### What not to do
+
+- Do not attempt to train a general-purpose LLM within this five-hour task.
+- Do not assume a 20 MiB language model can generate reliable, complex kernel or application fixes.
+- Do not train from arbitrary GitHub comments as if they were labelled telemetry.
+- Do not use data with unknown licence/provenance.
+- Do not optimize only accuracy; a false negative or false positive can have different operational costs.
+- Do not let a model call privileged kernel or filesystem operations.
+
+If no suitable public labelled telemetry dataset exists, the correct result is: **NO REAL MODEL TRAINED**. Deliver the feature schema, data plan, training script and synthetic pipeline test separately.
+
+## 7. Debugger, filter and DSA specification
+
+### AARI Debugger
+
+Use this workflow:
+
+1. Capture the smallest relevant compiler/test/runtime error and remove secrets/private data.
+2. Identify language, toolchain, source revision and affected component.
+3. Classify severity and confidence.
+4. Reproduce in a disposable worktree/container/VM with a strict resource limit.
+5. Identify the likely cause using compiler output, static analysis, tests and known issue/fix evidence.
+6. Propose the smallest patch or a deterministic repair template.
+7. Run formatter, compiler, static checks, unit tests and focused regression tests.
+8. Compare behaviour with the baseline.
+9. Apply only low-risk approved changes in a branch.
+10. Roll back if any required test or health check fails.
+
+Severity suggestion:
+
+- **P0:** boot failure, data loss, privilege boundary issue or severe security regression — stop automation, require administrator.
+- **P1:** critical feature/service failure — rollback to known-good state where safe.
+- **P2:** contained functional defect — propose and test a minimal patch.
+- **P3:** warning or optimization — report/queue.
+
+A test pass is evidence, not a guarantee that the patch cannot cause another problem.
+
+### Defensive code filter
+
+The user asks AARI to filter out disallowed system-hacking code. Implement this as a defensive **policy filter**, not a filename keyword deletion tool.
+
+- Deny integration or execution of clearly unauthorized destructive behaviour, credential theft, unauthorized persistence, privilege abuse or attempts to bypass permission checks.
+- Use source provenance, package signatures, declared purpose and behaviour context.
+- Maintain an explicit allowlist for trusted OS components and legitimate development/diagnostic tools.
+- If uncertain, classify UNKNOWN and prevent execution until reviewed.
+- Never silently delete user files or trusted tools.
+- Never allow the ML model to edit its own filter rules or grant itself permissions.
+
+### DSA
+
+DSA is deterministic. ML only helps estimate task cost.
+
+- Validate the task and inputs.
+- Estimate memory, CPU, I/O and time.
+- Split by dependencies and bounded resource cost.
+- Run one segment at a time by default.
+- Checkpoint after verified output.
+- Stop on quota violation or repeated test failure.
+- Resume only from a verified checkpoint.
+- Never publish partial output as completed.
+- Parallelize only when safe and budgeted.
 
 ## 8. Five-hour schedule
 
-Keep a timestamped work log. Save outputs after each phase.
+| Time | Work | Deliverable |
+|---|---|---|
+| 00:00–00:20 | Read repo files and confirm audit findings | `01-repository-review.md` |
+| 00:20–01:05 | Compare kernel/build/mobile/browser foundations | `02-platform-matrix.csv` + source notes |
+| 01:05–02:00 | Catalogue upstream repositories and tools | `02-project-catalogue.jsonl` |
+| 02:00–02:45 | Find verified issue → merged fix → test chains | `03-upstream-fix-catalogue.jsonl` |
+| 02:45–03:25 | Catalogue public datasets and licence/schema evidence | `04-dataset-catalogue.jsonl` |
+| 03:25–03:45 | Define feature schema and leakage-safe split | `05-feature-schema.json` + `05-model-plan.md` |
+| 03:45–04:25 | Train/evaluate one compact model only if suitable real data exists; otherwise test the pipeline with labelled synthetic data | `06-training/` |
+| 04:25–04:45 | Detail DSA, debugger, defensive filter and policy gate | `07-aari-workflows.md` |
+| 04:45–05:00 | Validate files, hashes, metrics and limitations | `08-final-report.md` |
 
-**00:00–00:25 — Repository audit**
-- Inspect Alphex-OS tree, kernel configs, build scripts and engine prototypes.
-- Record kernel assumptions, gaps and contradictions.
-- Deliver: 01-repository-audit.md.
+Save work after every phase. If a phase is incomplete at its time boundary, mark it PARTIAL and move on.
 
-**00:25–01:20 — Open-source research**
-- Review sched_ext/scx, DAMON/DAMOS, AutoFDO, LKP, LTP, KernelCI, syzkaller, Phoronix and KML.
-- Find concrete issue/fix/test examples; verify license and compatibility.
-- Deliver: 02-open-source-research.md and 02-open-source-research.csv.
+## 9. Required output folder and files
 
-**01:20–02:20 — Dataset inventory**
-- Catalogue data, schema, date, license, access, size and permitted use.
-- Do not mass-download; download only small clearly licensed samples if useful.
-- Deliver: 03-dataset-catalogue.jsonl and 03-dataset-summary.md.
+Create the following structure:
 
-**02:20–03:10 — Feature/model plan**
-- Define telemetry schema, missing-value handling, leakage prevention and splits.
-- Specify Logistic Regression + EWMA baseline.
-- Deliver: 04-feature-schema.json and 04-model-plan.md.
+```text
+research/aari-5h/
+  01-repository-review.md
+  02-platform-matrix.csv
+  02-project-catalogue.jsonl
+  03-upstream-fix-catalogue.jsonl
+  04-dataset-catalogue.jsonl
+  04-dataset-summary.md
+  05-feature-schema.json
+  05-model-plan.md
+  06-training/
+    train_baseline.py
+    evaluate_model.py
+    synthetic_smoke_test.py
+    metrics.json
+    model_manifest.json
+    exported/
+  07-aari-workflows.md
+  08-final-report.md
+  SHA256SUMS.txt
+```
 
-**03:10–04:15 — Training/evaluation**
-- Train only if licensed data and available compute permit.
-- Otherwise prepare a reproducible pipeline and label synthetic tests clearly.
-- Measure metrics and footprint.
-- Deliver training/evaluation scripts, metrics.json and a model artifact only if genuinely trained.
+Files that do not apply must contain a short explanation rather than fabricated content. Do not commit changes to kernel or production source code during this assignment. Return the report and artifacts for human review on a separate branch or as a downloadable bundle.
 
-**04:15–04:45 — DSA, repair and security**
-- Specify DSA state machine, bounded execution, repair approvals, rollback and quarantine.
-- Deliver: 05-safety-and-dsa-design.md.
+## 10. Acceptance criteria
 
-**04:45–05:00 — Final validation**
-- Verify artifacts and hashes; list what ran, what did not, blockers and reproduction commands.
-- Deliver: 06-final-report.md.
+The mission passes only when:
 
-If a phase overruns, reduce scope and report truthfully. Never fabricate completion.
+- Each catalogue record has a canonical URL and evidence status.
+- Dataset licence and data-handling status are explicit.
+- Issue/fix records link the original issue and accepted fix; tests are linked or marked UNKNOWN.
+- The model's dataset split prevents obvious machine/time leakage.
+- Metrics are computed on held-out data and are reproducible.
+- Synthetic data is clearly separated from real data.
+- A C-exported model (if any) is checked against host predictions.
+- Peak RSS, CPU usage, latency and artifact sizes are measured, not guessed.
+- AARI's model cannot bypass deterministic policy.
+- No kernel config, bootloader, privilege or production system change has been made.
+- All unrun checks are marked NOT TESTED.
 
-## 9. Required deliverables
+AARI runtime target to test later on the actual target OS:
 
-1. 01-repository-audit.md
-2. 02-open-source-research.md
-3. 02-open-source-research.csv
-4. 03-dataset-catalogue.jsonl
-5. 03-dataset-summary.md
-6. 04-feature-schema.json
-7. 04-model-plan.md
-8. train_baseline.py or equivalent
-9. evaluate_model.py or equivalent
-10. metrics.json
-11. 05-safety-and-dsa-design.md
-12. 06-final-report.md
-13. Compact model artifact only if genuinely trained and evaluated.
+- AARI process peak RSS ≤ 20 MiB;
+- local AARI package/model/config/log/cache ≤ 200 MB;
+- average CPU ≤ 0.1 CPU over a stated window;
+- no GPU dependency.
 
-Label every artifact VERIFIED, PARTIAL, SYNTHETIC or PROPOSED.
+These are not claimed as met merely because the exported model is small.
 
-## 10. Acceptance tests
+## 11. Final report template
 
-- AARI process peak RSS <= 20 MB.
-- CPU quota respects 0.1 CPU over a documented measurement window.
-- No GPU dependency.
-- Model and local metadata <= 200 MB.
-- Bounded queues and caches.
-- Safe handling of missing/malformed telemetry.
-- UNKNOWN for out-of-distribution inputs.
-- No automatic destructive file deletion.
-- No automatic kernel, bootloader or security-policy patching.
-- Failed repairs roll back.
-- DSA stops on budget violations and resumes from a valid checkpoint.
-- Model output cannot bypass deterministic policy controls.
+Start the final report with:
 
-Mark unrun tests NOT TESTED. No claim of success without measurements.
-
-## 11. Guardrails
-
-Do not modify kernel configs during this research phase. Do not change the kernel version without evidence and owner review. Do not install/boot an unverified kernel on a primary machine. Do not execute unknown binaries or untrusted patches. Do not expose credentials or personal data. Do not train on data with unknown provenance/license. Do not claim performance improvements without repeatable baseline comparisons. Keep future code changes on a separate branch and submit a patch/PR for review.
-
-## 12. Final report
-
-Start with completed work, actually executed work, incomplete work, dataset count and verified license status, model/data/metrics, measured RAM/CPU/storage/latency, risks/blockers and next actions.
+1. **Completed:** list only tasks actually completed.
+2. **Partially completed:** list missing evidence and why.
+3. **Repository findings:** confirmed issues and priority.
+4. **Platform comparison:** recommended desktop, mobile and browser-runtime direction.
+5. **Project catalogue:** verified count and partial count.
+6. **Issue/fix catalogue:** verified count and partial count.
+7. **Dataset catalogue:** number of usable training/evaluation candidates and licence status.
+8. **Model:** task, model type, real or synthetic data, split method, metrics, C export and checksums.
+9. **Footprint:** actual model/binary size, peak RSS, CPU time and latency.
+10. **AARI workflows:** DSA/debugger/filter implementation notes.
+11. **Risks and open decisions:** facts that need owner approval.
+12. **Next engineering actions:** ranked, evidence-based tasks.
 
 End with exactly one status:
-- RESEARCH COMPLETE — NO MODEL TRAINED
-- BASELINE TRAINED — NOT PRODUCTION READY
-- PROTOTYPE EVALUATED — RESOURCE TARGETS MET
-- PROTOTYPE EVALUATED — RESOURCE TARGETS NOT MET
-- BLOCKED — INSUFFICIENT DATA / COMPUTE / ACCESS
 
-Never call this five-hour result production-ready.
+- `RESEARCH COMPLETE — NO MODEL TRAINED`
+- `BASELINE TRAINED ON REAL DATA — NOT PRODUCTION READY`
+- `SYNTHETIC PIPELINE TESTED — NO REAL-WORLD MODEL CLAIM`
+- `PARTIAL — MORE VERIFIED DATA REQUIRED`
+- `BLOCKED — ACCESS / LICENCE / COMPUTE LIMITATION`
+
+Never use “production-ready” for a five-hour research result.
+
+---
 
 ## Mission principle
 
-**AARI should make Alphex more reliable, not more reckless.** Intelligence predicts and proposes; deterministic safety controls decide what is permitted; tests provide evidence; rollback protects the system.
+**AARI should make Alphex safer and more reliable, not more reckless.** The model predicts; DSA bounds work; the policy gate authorizes; tests provide evidence; rollback protects the system.
