@@ -13,7 +13,6 @@ from pathlib import Path
 
 import joblib
 import numpy as np
-from datasets import load_dataset
 from sklearn.feature_extraction.text import HashingVectorizer
 from sklearn.linear_model import SGDClassifier
 from sklearn.metrics import accuracy_score, balanced_accuracy_score, f1_score
@@ -271,6 +270,7 @@ def main() -> int:
     if args.self_test:
         metrics = synthetic_self_test(args.output_dir)
     else:
+        from datasets import load_dataset
         dataset = load_dataset(DATASET_ID, split="train")
         texts, labels, counters = collect_examples(dataset)
         metrics = train_from_examples(texts, labels, args.output_dir, "SYNTHETIC_DATASET_CARD", counters)
