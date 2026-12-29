@@ -11,6 +11,7 @@ It is NOT a bootable Alphex OS image. Docker shares the host Linux kernel. A nat
 ## Run automated self-tests
 
     docker run --rm --memory=128m --memory-swap=128m alphex-desktop:1.0 --self-test
+    docker run --rm --memory=128m --memory-swap=128m alphex-desktop:1.0 --benchmark 2
 
 The container receives a 128 MiB memory limit. The self-test uses an in-memory SDL software surface and needs no display or GPU.
 
@@ -42,6 +43,7 @@ Press Escape or close the window to exit. This command targets local Linux X11. 
 ## Commands
 
 - alphex-desktop --self-test: software-renderer smoke test
+- alphex-desktop --benchmark 1..30: measured CPU software-renderer throughput
 - alphex-desktop --window: interactive point-cloud preview
 - alphex-server --self-test: headless Server profile configuration smoke test
 - alphex-server --version: print build version

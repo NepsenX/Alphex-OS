@@ -1,5 +1,6 @@
 #include <SDL.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "alphex/limits.h"
 #include "alphex/point_projector.h"
@@ -82,6 +83,73 @@ cleanup:
     return result;
 }
 
+static int run_benchmark(unsigned int seconds) {
+    SDL_Surface *surface = NULL;
+    SDL_Renderer *renderer = NULL;
+    Uint64 frequency, start, end, frame_ticks, frames = 0;
+    double elapsed, fps;
+    int result = 1;
+
+    if (seconds == 0U || seconds > 30U) return 2;
+    if (SDL_Init(SDL_INIT_TIMER) != 0) {
+        fprintf(stderr, "SDL timer initialization failed: %s\n", SDL_GetError());
+        return 1;
+    }
+    surface = SDL_CreateRGBSurfaceWithFormat(
+        0, WINDOW_WIDTH, WINDOW_HEIGHT, 32, SDL_PIXELFORMAT_ARGB8888);
+    if (surface == NULL) {
+        fprintf(stderr, "Benchmark surface creation failed: %s\n", SDL_GetError());
+        goto cleanup;
+    }
+    renderer = SDL_CreateSoftwareRenderer(surface);
+    if (renderer == NULL) {
+        fprintf(stderr, "Benchmark software renderer failed: %s\n", SDL_GetError());
+        goto cleanup;
+    }
+
+    frequency = SDL_GetPerformanceFrequency();
+    if (frequency == 0) frequency = 1;
+    frame_ticks = frequency / ALPHEX_RENDER_MAX_FPS;
+    if (frame_ticks == 0) frame_ticks = 1;
+    start = SDL_GetPerformanceCounter();
+    end = start + (Uint64)seconds * frequency;
+
+    while (SDL_GetPerformanceCounter() < end) {
+        const Uint64 frame_start = SDL_GetPerformanceCounter();
+        const float time_value = (float)((double)(frame_start - start) /
+                                         (double)frequency);
+        size_t visible = 0;
+        if (draw_scene(renderer, WINDOW_WIDTH, WINDOW_HEIGHT,
+                       time_value, &visible) != 0 || visible == 0) {
+            fprintf(stderr, "Benchmark render failed: %s\n", SDL_GetError());
+            goto cleanup;
+        }
+        ++frames;
+        /* Wait for the remaining frame budget; this enforces the 160 FPS cap. */
+        while (SDL_GetPerformanceCounter() - frame_start < frame_ticks) {
+            SDL_Delay(0);
+        }
+    }
+
+    elapsed = (double)(SDL_GetPerformanceCounter() - start) / (double)frequency;
+    fps = elapsed > 0.0 ? (double)frames / elapsed : 0.0;
+    printf("ALPHEX_RENDER_BENCHMARK=COMPLETE\n");
+    printf("benchmark_seconds=%u\n", seconds);
+    printf("measured_fps=%.2f\n", fps);
+    printf("fps_cap=%u\n", ALPHEX_RENDER_MAX_FPS);
+    printf("minimum_acceptance_fps=%u\n", ALPHEX_RENDER_MIN_FPS);
+    printf("frame_budget_ms=%.3f\n",
+           1000.0 / (double)ALPHEX_RENDER_MAX_FPS);
+    result = (fps >= (double)ALPHEX_RENDER_MIN_FPS &&
+              fps <= (double)ALPHEX_RENDER_MAX_FPS + 0.5) ? 0 : 1;
+
+cleanup:
+    if (renderer != NULL) SDL_DestroyRenderer(renderer);
+    if (surface != NULL) SDL_FreeSurface(surface);
+    SDL_Quit();
+    return result;
+}
+
 static int run_window(void) {
     SDL_Window *window = NULL;
     SDL_Renderer *renderer = NULL;
@@ -150,7 +218,10 @@ static int run_window(void) {
             Uint64 remaining = frame_ticks - spent;
             Uint32 delay_ms = (Uint32)((remaining * 1000ULL) / frequency);
             if (delay_ms > 1U) SDL_Delay(delay_ms - 1U);
-            else SDL_Delay(0);
+            /* Busy-wait only the final sub-millisecond to keep a strict FPS cap. */
+            while (SDL_GetPerformanceCounter() - frame_start < frame_ticks) {
+                SDL_Delay(0);
+            }
         }
     }
     SDL_DestroyRenderer(renderer);
@@ -163,10 +234,20 @@ int main(int argc, char **argv) {
     if (argc == 1 || (argc == 2 && strcmp(argv[1], "--self-test") == 0))
         return run_self_test();
     if (argc == 2 && strcmp(argv[1], "--window") == 0) return run_window();
+    if (argc == 3 && strcmp(argv[1], "--benchmark") == 0) {
+        char *end = NULL;
+        unsigned long seconds = strtoul(argv[2], &end, 10);
+        if (end == argv[2] || *end != '\0' || seconds == 0UL || seconds > 30UL) {
+            fprintf(stderr, "Benchmark duration must be 1..30 seconds.\n");
+            return 2;
+        }
+        return run_benchmark((unsigned int)seconds);
+    }
     if (argc == 2 && strcmp(argv[1], "--version") == 0) {
         puts(ALPHEX_VERSION);
         return 0;
     }
-    fprintf(stderr, "Usage: %s [--self-test | --window | --version]\n", argv[0]);
+    fprintf(stderr, "Usage: %s [--self-test | --benchmark 1..30 | --window | --version]\n",
+            argv[0]);
     return 2;
 }

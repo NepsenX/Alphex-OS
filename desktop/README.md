@@ -6,12 +6,13 @@ The current Desktop implementation is a small visual user-space prototype, not a
 
 The preview is built with SDL2 and explicitly requests SDL_RENDERER_SOFTWARE. Co-Model's current scene provider generates deterministic test points; the shared point projector transforms those 3D coordinates into 2D pixel coordinates. A future Co-Model implementation can replace the scene provider without changing the projection interface.
 
-The renderer is capped at 160 frames per second (6.25 ms frame budget). Actual FPS depends on the CPU, resolution, display server and point count. The 1 FPS floor is a per-device acceptance test, not a guaranteed minimum.
+The renderer enforces a 160 frames-per-second cap (6.25 ms frame budget). The benchmark reports actual throughput; actual FPS depends on the CPU, resolution, display server and point count. The 1 FPS floor is a per-device acceptance test, not a guaranteed minimum.
 
 ## Build and test
 
     make clean release
     build/alphex-desktop --self-test
+    build/alphex-desktop --benchmark 2
 
 ## Interactive preview
 

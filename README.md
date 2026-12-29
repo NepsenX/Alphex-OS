@@ -106,6 +106,7 @@ Alphex-OS/
 │   └── README.md
 ├── research/aari-intelligence/
 ├── .github/workflows/alphex-os-1.0.yml
+├── config/alphex-1.0-profile.json
 ├── Makefile
 └── VERSION
 ~~~
@@ -204,6 +205,7 @@ Docker is the quickest way to test the current Desktop user-space preview on an 
 ### Run CPU-only self-tests
 
     docker run --rm --memory=128m --memory-swap=128m alphex-desktop:1.0 --self-test
+    docker run --rm --memory=128m --memory-swap=128m alphex-desktop:1.0 --benchmark 2
 
 Expected output contains:
 
@@ -238,6 +240,7 @@ The build runs:
 - Core resource-budget tests.
 - 3D-to-2D projection tests, including invalid and clipped points.
 - SDL in-memory CPU software-renderer smoke test.
+- Timed CPU renderer benchmark with a 160 FPS cap and measured throughput.
 - Headless Server profile budget self-test.
 
 Build outputs are placed under build/.

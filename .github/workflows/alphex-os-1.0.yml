@@ -30,6 +30,8 @@ jobs:
         run: |
           docker run --rm --memory=128m --memory-swap=128m \
             alphex-desktop:1.0 --self-test
+          docker run --rm --memory=128m --memory-swap=128m \
+            alphex-desktop:1.0 --benchmark 2
       - name: Enforce Docker image storage target
         run: |
           image_bytes="$(docker image inspect alphex-desktop:1.0 --format='{{.Size}}')"
