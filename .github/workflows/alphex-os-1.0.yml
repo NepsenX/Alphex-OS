@@ -1,0 +1,48 @@
+name: Alphex OS 1.0 Foundation
+on:
+  push:
+    branches:
+      - "aari/high-capability-stack-01"
+      - "release/**"
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  cpu-only-build-and-test:
+    name: CPU-only build, renderer tests and Docker preview
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Install native build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config libsdl2-dev
+      - name: Build and run unit and software-renderer tests
+        run: make clean release
+      - name: Build Docker preview
+        run: docker build -f packaging/docker/Dockerfile -t alphex-desktop:1.0 .
+      - name: Test inside a 128 MiB container
+        run: |
+          docker run --rm --memory=128m --memory-swap=128m \
+            alphex-desktop:1.0 --self-test
+      - name: Enforce Docker image storage target
+        run: |
+          image_bytes="$(docker image inspect alphex-desktop:1.0 --format='{{.Size}}')"
+          max_bytes="$((200 * 1024 * 1024))"
+          echo "Docker image bytes: $image_bytes"
+          echo "Target bytes: $max_bytes"
+          test "$image_bytes" -le "$max_bytes"
+      - name: Upload preview binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: alphex-os-1.0-foundation-linux-amd64
+          path: |
+            build/alphex-desktop
+            build/alphex-server
+          if-no-files-found: error
+          retention-days: 14
