@@ -129,9 +129,13 @@ def group_bucket(group: str) -> int:
 
 
 def build_examples(records: list[dict]) -> tuple[list[str], np.ndarray, np.ndarray, dict]:
-    texts: list[str] = []
-    labels: list[int] = []
-    groups: list[str] = []
+    """Build candidate pairs and select a leakage-aware group key.
+
+    Prefer source_repo (project grouping). If the dataset's source_repo field
+    is only a small set of upstream dataset names, fall back to source_id and
+    mark the weaker split explicitly; never silently claim project isolation.
+    """
+    accepted = []
     counters = Counter()
     skipped_license = Counter()
     seen_pairs = set()
@@ -146,23 +150,51 @@ def build_examples(records: list[dict]) -> tuple[list[str], np.ndarray, np.ndarr
         prompt = row.get("prompt") or row.get("instruction") or ""
         buggy = row.get("buggy") or ""
         solution = row.get("solution") or ""
-        group = str(row.get("source_repo") or "")
-        if not prompt.strip() or not buggy.strip() or not solution.strip() or not group:
+        source_repo = str(row.get("source_repo") or "").strip()
+        source_id = str(row.get("source_id") or row.get("id") or "").strip()
+        if not prompt.strip() or not buggy.strip() or not solution.strip():
             counters["skipped_missing_required_fields"] += 1
             continue
         if buggy == solution:
             counters["skipped_identical_pair"] += 1
             continue
-
         digest = hashlib.sha256(
-            (group + "\0" + prompt + "\0" + buggy + "\0" + solution).encode("utf-8", "replace")
+            (source_repo + "\0" + source_id + "\0" + prompt + "\0" + buggy + "\0" + solution)
+            .encode("utf-8", "replace")
         ).digest()
         if digest in seen_pairs:
             counters["exact_duplicate_pairs_removed"] += 1
             continue
         seen_pairs.add(digest)
+        accepted.append((row, prompt, buggy, solution, source_repo, source_id))
 
-        # The ranker learns to score the repaired version above the faulty version.
+    unique_repos = {item[4] for item in accepted if item[4]}
+    unique_ids = {item[5] for item in accepted if item[5]}
+    if len(unique_repos) >= 20:
+        group_field = "source_repo"
+        leakage_note = "group split by source repository"
+    elif len(unique_ids) >= 100:
+        group_field = "source_id"
+        leakage_note = (
+            "item-level fallback: source_repo had too few unique values; "
+            "same-project leakage may remain, so this run cannot qualify for deployment"
+        )
+    else:
+        raise RuntimeError(
+            "Insufficient independent groups for a valid split: "
+            + f"accepted_pairs={len(accepted)}, unique_source_repos={len(unique_repos)}, "
+            + f"unique_source_ids={len(unique_ids)}. Add a dataset with reliable project IDs."
+        )
+
+    texts: list[str] = []
+    labels: list[int] = []
+    groups: list[str] = []
+    for row, prompt, buggy, solution, source_repo, source_id in accepted:
+        group = source_repo if group_field == "source_repo" else source_id
+        if not group:
+            counters["skipped_missing_group_key"] += 1
+            continue
+        # The ranker learns to score repaired versions above faulty versions.
         # It does not generate source code and does not claim a test pass.
         texts.append(candidate_text(prompt, buggy))
         labels.append(0)
@@ -177,9 +209,12 @@ def build_examples(records: list[dict]) -> tuple[list[str], np.ndarray, np.ndarr
     stats["skipped_license_reasons"] = dict(skipped_license)
     stats["candidate_examples"] = len(texts)
     stats["source_repair_pairs"] = len(texts) // 2
-    stats["unique_source_projects"] = len(set(groups))
+    stats["unique_source_repositories"] = len(unique_repos)
+    stats["unique_source_ids"] = len(unique_ids)
+    stats["group_split_field"] = group_field
+    stats["group_split_note"] = leakage_note
+    stats["unique_group_keys_used"] = len(set(groups))
     return texts, np.asarray(labels, dtype=np.int32), np.asarray(groups, dtype=str), stats
-
 
 def metrics_for(model, vectorizer, texts: list[str], labels: np.ndarray) -> dict:
     probabilities = []
@@ -221,8 +256,27 @@ def train(records: list[dict], output_dir: Path, file_manifest: dict) -> dict:
         )
     train_idx, valid_idx, test_idx = split_indices(groups)
     for name, indices in (("train", train_idx), ("validation", valid_idx), ("test", test_idx)):
-        if len(indices) < 100 or len(np.unique(labels[indices])) < 2:
-            raise RuntimeError("Group split is too small or missing a class: " + name)
+        if (
+            len(indices) < 100
+            or len(np.unique(labels[indices])) < 2
+            or len(set(groups[indices].tolist())) < 5
+        ):
+            buckets = {
+                "train": int(len(train_idx)),
+                "validation": int(len(valid_idx)),
+                "test": int(len(test_idx)),
+            }
+            group_counts = {
+                "train": len(set(groups[train_idx].tolist())),
+                "validation": len(set(groups[valid_idx].tolist())),
+                "test": len(set(groups[test_idx].tolist())),
+            }
+            raise RuntimeError(
+                "Group split too small/imbalanced at " + name
+                + "; candidates=" + str(buckets)
+                + "; unique_groups=" + str(group_counts)
+                + "; data=" + json.dumps(data_stats, sort_keys=True)
+            )
 
     x_train = [texts[i] for i in train_idx]
     y_train = labels[train_idx]
@@ -294,7 +348,8 @@ def train(records: list[dict], output_dir: Path, file_manifest: dict) -> dict:
         "dataset_revision": DATASET_REVISION,
         "dataset_card_declared_license": DATASET_LICENSE,
         "row_licence_policy": "only exact allowlisted permissive row_licence values; unknown/other excluded",
-        "group_split": "SHA-256(source_repo) bucket 70/15/15",
+        "group_split": data_stats["group_split_field"] + " SHA-256 bucket 70/15/15",
+        "group_split_note": data_stats["group_split_note"],
         "runtime_budget": {
             "aari_core_ram_max_mb": 128,
             "aari_local_state_max_mb": 200,
