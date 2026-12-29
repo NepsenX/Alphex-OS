@@ -23,6 +23,7 @@ security_model = load("aari_train_security", "train_security.py")
 debug_model = load("aari_train_debug", "train_debug_triage.py")
 security_policy = load("aari_security_policy", "security_policy.py")
 repair_gate = load("aari_repair_gate", "repair_gate.py")
+workload_router = load("aari_workload_router", "workload_router.py")
 
 
 class ResourcePredictorTests(unittest.TestCase):
@@ -154,6 +155,96 @@ class RepairGateTests(unittest.TestCase):
             security_policy_clear=True,
         )
         self.assertEqual(result["action"], "ADMIN_REVIEW_REQUIRED")
+
+
+class WorkloadRoutingTests(unittest.TestCase):
+    def base_device(self):
+        return {
+            "ram_available_bytes": 16 * 1024**3,
+            "storage_available_bytes": 100 * 1024**3,
+            "cpu_cores_allowed": 8,
+            "gpu_available": False,
+            "gpu_memory_bytes": 0,
+            "architecture": "x86_64",
+        }
+
+    def test_runs_locally_only_when_measured_capacity_fits(self):
+        workload = {
+            "name": "small-model",
+            "kind": "llm",
+            "peak_ram_bytes": 2 * 1024**3,
+            "storage_bytes": 1 * 1024**3,
+            "required_cpu_cores": 4,
+            "requires_gpu": False,
+            "supported_architectures": ["x86_64"],
+        }
+        self.assertEqual(workload_router.route_workload(workload, self.base_device())["route"], "LOCAL")
+
+    def test_selects_verified_quantized_variant_when_original_does_not_fit(self):
+        workload = {
+            "name": "large-model",
+            "kind": "llm",
+            "peak_ram_bytes": 64 * 1024**3,
+            "storage_bytes": 80 * 1024**3,
+            "required_cpu_cores": 16,
+            "requires_gpu": False,
+            "supported_architectures": ["x86_64"],
+            "verified_quantized_alternatives": [{
+                "variant": "quantized-small",
+                "peak_ram_bytes": 8 * 1024**3,
+                "storage_bytes": 12 * 1024**3,
+                "required_cpu_cores": 4,
+                "requires_gpu": False,
+                "supported_architectures": ["x86_64"],
+            }],
+        }
+        result = workload_router.route_workload(workload, self.base_device())
+        self.assertEqual(result["route"], "QUANTIZED_LOCAL")
+        self.assertEqual(result["selected_variant"], "quantized-small")
+
+    def test_missing_requirements_are_unknown_not_guessed(self):
+        workload = {
+            "name": "unmeasured-game",
+            "kind": "game",
+            "peak_ram_bytes": None,
+            "storage_bytes": None,
+            "required_cpu_cores": None,
+            "requires_gpu": False,
+        }
+        self.assertEqual(
+            workload_router.route_workload(workload, self.base_device())["route"],
+            "UNSUPPORTED_OR_UNKNOWN",
+        )
+
+    def test_monolithic_workload_is_not_falsely_segmented(self):
+        workload = {
+            "name": "one-piece-large-model",
+            "kind": "llm",
+            "peak_ram_bytes": 64 * 1024**3,
+            "storage_bytes": 80 * 1024**3,
+            "required_cpu_cores": 20,
+            "requires_gpu": False,
+            "can_segment_safely": False,
+            "segment_manifest_verified": False,
+        }
+        self.assertEqual(workload_router.route_workload(workload, self.base_device())["route"], "UNSUPPORTED")
+
+    def test_remote_compute_requires_explicit_authorization(self):
+        workload = {
+            "name": "remote-model",
+            "kind": "llm",
+            "peak_ram_bytes": 64 * 1024**3,
+            "storage_bytes": 80 * 1024**3,
+            "required_cpu_cores": 20,
+            "requires_gpu": False,
+            "authorized_remote": {
+                "user_authorized": True,
+                "provider_verified": True,
+                "network_available": True,
+                "data_policy_approved": True,
+            },
+        }
+        self.assertEqual(workload_router.route_workload(workload, self.base_device())["route"], "AUTHORIZED_REMOTE")
 
 
 if __name__ == "__main__":
