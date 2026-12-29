@@ -15,7 +15,7 @@ AARI is a hybrid system made from:
 4. **A separately budgeted reasoning/repair worker** (Co-Model/Oracus or another approved code model) that can inspect a task, propose a patch, and explain evidence. It is not resident inside the small AARI core.
 5. **A policy gate** that is authoritative over every ML or language-model suggestion.
 
-This is how AARI gains broader capability than a single ML predictor: it combines evidence, tools, algorithms, memory, planning, models, and verified actions. It is not a claim of Artificial General Intelligence.
+This is how AARI gains broader capability than a single ML predictor: it combines evidence, tools, algorithms, memory, planning, models, and verified actions. It is not a claim of Artificial General Intelligence. The current deterministic DSA prototype is `research/aari-intelligence/workload_router.py`; it reads verified workload/device requirements and chooses LOCAL, QUANTIZED_LOCAL, SEGMENTED_LOCAL, AUTHORIZED_REMOTE, QUEUE, or an explicit unsupported/unknown result. Its JSON contract is `research/aari-intelligence/WORKLOAD-MANIFEST-SCHEMA.json`.
 
 ## 2. Hard runtime boundary
 
