@@ -4,7 +4,7 @@ This folder holds CPU-only research pipelines. Nothing in this folder grants pro
 
 ## Track SEC-01 — code-security risk ranking
 
-Dataset: ays h ajavd/code-security-vulnerability-dataset
+Dataset: ayshajavd/code-security-vulnerability-dataset
 
 - Dataset card declares Apache-2.0.
 - Dataset Viewer reports 175,419 rows: 140,335 train, 17,542 validation, 17,542 test.
