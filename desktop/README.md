@@ -1,25 +1,61 @@
-# Alphex Desktop OS 1.0 Foundation
+# Alphex Desktop OS — 2D Desktop Shell Preview
 
-The current Desktop implementation is a small visual user-space prototype, not a bootable OS desktop session.
+The Desktop edition now opens a 2D desktop-shell prototype instead of showing the Co-Model point cloud as the entire screen. The shell is rendered by SDL2 software rendering and SDL2_ttf; it does not require a GPU.
 
-## CPU-only renderer
+## Desktop experience
 
-The preview is built with SDL2 and explicitly requests SDL_RENDERER_SOFTWARE. Co-Model's current scene provider generates deterministic test points; the shared point projector transforms those 3D coordinates into 2D pixel coordinates. A future Co-Model implementation can replace the scene provider without changing the projection interface.
+- Desktop wallpaper, shortcuts and branded top-left identity.
+- Bottom taskbar with Start, search, pinned apps, running-app indicators, status tray, clock and date.
+- Start menu with pinned applications, app search and an app-catalogue entry.
+- Multi-window shell: focus, drag, resize, minimize, maximize and close.
+- Quick settings panel with preview-only Wi-Fi, Bluetooth, brightness, volume and night-light controls.
+- Notifications panel and preview-session exit control.
+- Responsive desktop layout for the 1280x720 noVNC test display and smaller local windows.
 
-The renderer enforces a 160 frames-per-second cap (6.25 ms frame budget). The benchmark reports actual throughput; actual FPS depends on the CPU, resolution, display server and point count. The 1 FPS floor is a per-device acceptance test, not a guaranteed minimum.
+## Built-in applications
+
+| App | Current preview capability |
+|---|---|
+| Files | Home folders and a lightweight demo folder view |
+| Browser | Address bar and external-link handoff; no embedded browser engine yet |
+| Terminal | Built-in commands: help, clear, ls, pwd, uname, whoami, date, free, version, neofetch |
+| Settings | Dark/light theme and wallpaper switching |
+| System Monitor | Renderer FPS and process memory information where available |
+| Text Editor | Basic text entry and save to alphex-note.txt inside the preview working directory |
+| Calculator | Basic +, -, x, / arithmetic |
+| Calendar | Current local date and clock |
+| App Center | Catalogue and app launch for built-in applications |
+| Co-Model | Existing 3D-point-to-2D CPU scene, now as a separate app window |
+| Help Center | Desktop shortcuts, apps and known preview limitations |
+| About Alphex | Version, renderer and implementation status |
+| Recycle Bin | Empty demo view |
+| Network | Preview-only connectivity controls and status |
+
+## Controls
+
+- Click Start or press Ctrl + Space to open the app menu.
+- Double-click a desktop shortcut to launch its application.
+- Drag an app by its title bar. The title-bar controls minimize, maximize/restore and close it.
+- Drag the bottom-right corner to resize an app window.
+- Alt + F4 closes the active app window; Esc closes an open menu or the active app.
+- In Terminal, type help for the supported commands. External host shell commands are deliberately not executed.
+- In Text Editor, use Ctrl + S or the Save note button.
+- In Calculator, press Enter to calculate.
 
 ## Build and test
 
+Requirements: GCC or Clang, Make, pkg-config, SDL2, SDL2_ttf and the DejaVu Sans fonts.
+
     make clean release
     build/alphex-desktop --self-test
+    build/alphex-desktop --shell-self-test
     build/alphex-desktop --benchmark 2
-
-## Interactive preview
-
     build/alphex-desktop --window
 
-No GPU is required. The visual window needs an available desktop display. For a Docker test, see packaging/docker/README.md.
+The renderer's point-projection benchmark retains its 160 FPS cap. The interactive desktop shell targets 60 FPS to leave CPU time for window and text rendering.
 
-## Current limits
+## What this is not yet
 
-This prototype does not yet provide a window manager, login manager, input stack, display driver, package manager, kernel boot, root filesystem or installer. Those belong to the native Desktop OS milestones.
+This is a visible desktop-shell prototype running as a user-space SDL application. It is not a complete bootable OS, Linux desktop environment or native kernel session. Native storage mounting, a real browser engine, package downloads, hardware Wi-Fi/Bluetooth/audio/brightness services, login/session manager, display/input driver stack, native power management and a bootable installer are not connected yet. The quick-setting controls therefore change preview UI state only. Docker/noVNC shares the host kernel and only displays this user-space preview.
+
+The 128 MiB RAM and 200 MiB system-storage figures remain whole-system targets; the desktop shell and noVNC preview have not been proven to fit those budgets.

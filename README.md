@@ -19,7 +19,7 @@
 ---
 
 > [!IMPORTANT]
-> **Release honesty:** 1.0 Foundation is a buildable CPU-only desktop-renderer and headless-profile prototype. It is not yet a complete bootable Linux distribution. The repository does not yet provide a production kernel, complete root filesystem, native installer, hardware driver matrix or a fully implemented Server OS. Docker tests the Desktop user space while sharing the host kernel; it does not boot Alphex as a separate operating system.
+> **Release honesty:** 1.0 Foundation is a buildable CPU-only 2D desktop-shell, Co-Model renderer and headless-profile prototype. It is not yet a complete bootable Linux distribution. The repository does not yet provide a production kernel, complete root filesystem, native installer, hardware driver matrix or a fully implemented Server OS. Docker tests the Desktop user space while sharing the host kernel; it does not boot Alphex as a separate operating system.
 
 ## 1. The two Alphex OS editions
 
@@ -91,7 +91,10 @@ Alphex-OS/
 │   ├── alphex_ml_governor.c
 │   ├── alphex_stream.c
 │   └── alphex_stream.py
-├── desktop/src/main.c
+├── desktop/src/
+│   ├── main.c
+│   ├── shell.c
+│   └── shell.h
 ├── server/src/main.c
 ├── tests/
 │   ├── test_core.c
@@ -238,7 +241,7 @@ More details: [Docker + noVNC preview guide](packaging/docker/README.md).
 
 ## 6. Build and test without Docker
 
-Requirements: GCC/Clang, Make, pkg-config and SDL2 development files.
+Requirements: GCC/Clang, Make, pkg-config, SDL2, SDL2_ttf and DejaVu Sans fonts.
 
     make clean release
 
@@ -246,6 +249,7 @@ The build runs:
 - Core resource-budget tests.
 - 3D-to-2D projection tests, including invalid and clipped points.
 - SDL in-memory CPU software-renderer smoke test.
+- 2D desktop-shell render smoke test.
 - Timed CPU renderer benchmark with a 160 FPS cap and measured throughput.
 - Headless Server profile budget self-test.
 
