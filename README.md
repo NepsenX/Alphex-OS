@@ -28,7 +28,7 @@ Alphex is designed around one portable intelligence and workload layer, adapted 
 |---|---|---|
 | **Alphex Desktop OS** | Native Linux kernel, minimal Linux user space and lightweight desktop | First bootable OS target; runs AARI, Oracus and native Co-Model |
 | **Alphex Mobile** | Initial Android integration using supported platform APIs; device-specific native ports later | Mobile interface and peer node with shared AARI/Co-Model contracts |
-| **Alphex Server OS** | Browser-hosted Service Worker peer runtime | Event-driven user node that coordinates browser storage and P2P tasks; not a conventional Linux server |
+| **Alphex Server OS** | Alphex Server OS runtime hosted inside the browser Service Worker (SW) | Runs its server-side OS logic within the SW execution environment. P2P is a separate networking capability; it does not create or define the Server OS. |
 
 These are related targets, not one binary that can boot unchanged on a PC, every phone and inside a browser.
 
@@ -39,7 +39,7 @@ These are related targets, not one binary that can boot unchanged on a PC, every
 - **Co-Model:** model/data runtime integrated directly through native or browser-specific adapters. No Blackhole SW layer is required.
 - **Oracus:** user-facing agent/application managed by the platform.
 - **VCloud:** browser Service Worker-based workspace/runtime component. It is not a VPS, physical server or conventional virtual machine.
-- **P2P network:** online user nodes exchange data directly where browser/network policy allows. A practical WebRTC design still needs a peer rendezvous/signaling and ICE configuration strategy.
+- **P2P networking:** a separate optional communication layer between online Alphex instances. It may connect nodes that run Alphex Server OS, but the Server OS itself runs inside the SW and is not constructed or created by P2P.
 
 See **[ARCHITECTURE.md](ARCHITECTURE.md)** for platform diagrams, runtime boundaries, the AARI design, DSA, security model, resource budget and roadmap.
 
@@ -51,10 +51,10 @@ The strict budget applies to the **AARI core process**, not the whole operating 
 |---|---:|
 | AARI peak resident memory | 20 MiB |
 | AARI local package/state | 200 MB |
-| Average CPU quota | 0.1 CPU (about 10% of one logical core) |
+| CPU allocation range | Starts from at least 0.1 CPU and may scale up to the maximum CPU capacity made available by the host/device; no GPU |
 | GPU | None |
 
-A Linux kernel, complete desktop, Android framework or full browser cannot fit inside 20 MiB. Helper tools such as compilers and test runners require separate bounded budgets. All resource claims must be measured.
+A Linux kernel, complete desktop, Android framework or full browser cannot fit inside 20 MiB. The 0.1 CPU figure is a minimum starting allocation, not a maximum quota: AARI/DSA may scale CPU use up to the maximum available CPU allowed by the host/device policy. No GPU is used. Helper tools such as compilers and test runners have separately measured budgets. All resource claims must be measured.
 
 ## Repository map
 
@@ -65,7 +65,7 @@ A Linux kernel, complete desktop, Android framework or full browser cannot fit i
 | `engine/alphex_ml_governor.c` | Tiny C resource-pressure model demonstration |
 | `engine/alphex_stream.c` | C disk-backed tiled-streaming demonstration |
 | `engine/alphex_stream.py` | Python reference demonstration |
-| `AARI-5H-AGENT-BRIEF.md` | Five-hour research, source-catalogue and model-evaluation assignment |
+| `AARI-5H-AGENT-BRIEF.md` | One five-hour Arena Agent mission: build a verified AARI resource-telemetry dataset and train/evaluate one compact predictor |
 | `ENGINE-AUDIT.md` | Initial source review, gaps and engineering priorities |
 
 ## Kernel direction
