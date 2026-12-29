@@ -16,6 +16,7 @@ import numpy as np
 from datasets import load_dataset
 from sklearn.feature_extraction.text import HashingVectorizer
 from sklearn.linear_model import SGDClassifier
+from sklearn.model_selection import train_test_split
 from sklearn.metrics import (
     accuracy_score,
     average_precision_score,
@@ -188,11 +189,11 @@ def train(dataset_dict, output_dir: Path) -> dict:
     best_model = None
     epoch_reports = []
     trained_rows = 0
+    first_batch = True
     for epoch in range(EPOCHS):
         shuffled = train_split.shuffle(seed=SEED + epoch)
         weights = weighted_sample_weights(np.asarray(shuffled["is_vulnerable"], dtype=np.int32))
         row_offset = 0
-        first_batch = True
         for start in range(0, len(shuffled), BATCH_SIZE):
             stop = min(start + BATCH_SIZE, len(shuffled))
             texts, labels = batch_texts(shuffled, start, stop)
@@ -296,9 +297,20 @@ def synthetic_self_test(output_dir: Path) -> dict:
             "labels": [],
         })
     full = Dataset.from_list(rows).shuffle(seed=SEED)
-    parts = full.train_test_split(test_size=0.2, seed=SEED, stratify_by_column="is_vulnerable")
-    second = parts["test"].train_test_split(test_size=0.5, seed=SEED, stratify_by_column="is_vulnerable")
-    return train(DatasetDict({"train": parts["train"], "validation": second["train"], "test": second["test"]}), output_dir)
+    indices = np.arange(len(full))
+    labels = np.asarray(full["is_vulnerable"], dtype=np.int32)
+    train_idx, heldout_idx = train_test_split(
+        indices, test_size=0.2, random_state=SEED, stratify=labels
+    )
+    valid_idx, test_idx = train_test_split(
+        heldout_idx, test_size=0.5, random_state=SEED, stratify=labels[heldout_idx]
+    )
+    splits = DatasetDict({
+        "train": full.select(train_idx.tolist()),
+        "validation": full.select(valid_idx.tolist()),
+        "test": full.select(test_idx.tolist()),
+    })
+    return train(splits, output_dir)
 
 
 def main() -> int:
