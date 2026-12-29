@@ -68,7 +68,7 @@ The initial Co-Model scene provider is a deterministic test source, not a traine
 | Co-Model scene input | Deterministic 192-point test provider | Demo only; not trained Co-Model |
 | Desktop visual preview | SDL2 software renderer, no GPU required | Implemented |
 | Headless Server profile | Version and budget self-test executable | Prototype only; not a native Server OS |
-| Docker preview | Multi-stage image; runtime capped to 128 MiB in test instructions | Build/test target |
+| Docker + noVNC preview | CPU-only SDL renderer; optional browser-based view through Xvfb, x11vnc and websockify | Build/test target; display stack is a separate test harness |
 | Native Linux kernel | Upstream Linux configuration fragments and bounded build blueprint | Not a complete OS image |
 | Browser SW runtime | Planned portable WASM host and offline state design | Not implemented yet |
 
@@ -99,6 +99,7 @@ Alphex-OS/
 ├── packaging/docker/
 │   ├── Dockerfile
 │   ├── .dockerignore
+│   ├── novnc-entrypoint.sh
 │   └── README.md
 ├── kernel/
 │   ├── configs/
@@ -215,20 +216,25 @@ Expected output contains:
 - projected_points greater than zero
 - version=1.0.0-foundation
 
-### Open the visual preview on Linux with X11
+### Open the visual preview in your browser with noVNC
 
-    xhost +SI:localuser:root
+    docker run --rm -d --name alphex-novnc ^
+      --memory=512m --memory-swap=512m ^
+      -p 127.0.0.1:6080:6080 ^
+      -e VNC_PASSWORD=AlpxVNC1 ^
+      alphex-desktop:1.0 --novnc
 
-    docker run --rm -it --memory=128m --memory-swap=128m \
-      -e DISPLAY="$DISPLAY" \
-      -v /tmp/.X11-unix:/tmp/.X11-unix:ro \
-      alphex-desktop:1.0 --window
+Replace the example password with your own eight-character password. The carets are Windows PowerShell line continuations; use backslashes on Linux/macOS.
 
-    xhost -SI:localuser:root
+Open:
 
-Press Escape or close the window to exit. Revoke the temporary X11 permission after testing. Wayland and Docker Desktop need different display forwarding.
+    http://127.0.0.1:6080/vnc.html?autoconnect=true&host=127.0.0.1&port=6080&path=websockify
 
-More details: [Docker Desktop preview guide](packaging/docker/README.md).
+Enter the VNC password when prompted. Stop it with `docker stop alphex-novnc`.
+
+The host port is bound to 127.0.0.1 for local testing only. Do not expose it publicly. The 512 MiB limit is for the Xvfb/noVNC display harness, not evidence that the whole OS fits the 128 MiB target.
+
+More details: [Docker + noVNC preview guide](packaging/docker/README.md).
 
 ## 6. Build and test without Docker
 

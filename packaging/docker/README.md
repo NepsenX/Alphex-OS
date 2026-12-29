@@ -1,51 +1,66 @@
-# Alphex Desktop 1.0 — Docker Preview
+# Alphex Desktop 1.0 — Docker + noVNC Preview
 
-This image is a CPU-only preview of the Alphex Desktop user-space renderer. It tests the software 3D-dot-to-2D pipeline and a constrained runtime profile on a Linux host.
+This image previews the current Alphex Desktop **user-space renderer**. It is not a bootable Alphex OS image: Docker shares the host Linux kernel.
 
-It is NOT a bootable Alphex OS image. Docker shares the host Linux kernel. A native OS needs a kernel, bootloader, initramfs and root filesystem.
+The visual preview uses SDL2's CPU software renderer. It does not require a GPU. The current scene source is deterministic 192-point demo geometry, not a trained Co-Model or a complete desktop shell.
 
-## Build
+## 1. Build
+
+From the repository root:
 
     docker build -f packaging/docker/Dockerfile -t alphex-desktop:1.0 .
 
-## Run automated self-tests
+## 2. Run the 128 MiB headless self-tests
 
     docker run --rm --memory=128m --memory-swap=128m alphex-desktop:1.0 --self-test
     docker run --rm --memory=128m --memory-swap=128m alphex-desktop:1.0 --benchmark 2
 
-The container receives a 128 MiB memory limit. The self-test uses an in-memory SDL software surface and needs no display or GPU.
+These tests do not require a display or GPU. The benchmark reports measured CPU software-rendering throughput and enforces a 160 FPS cap.
 
-## Open the visual preview (Linux + X11)
+## 3. Open the visual Desktop preview in noVNC
 
-Temporarily allow the local root user inside the container to connect to the X server:
+Start the container with a VNC password of exactly eight ASCII characters:
 
-    xhost +SI:localuser:root
+    docker run --rm -d --name alphex-novnc ^
+      --memory=512m --memory-swap=512m ^
+      -p 127.0.0.1:6080:6080 ^
+      -e VNC_PASSWORD=AlpxVNC1 ^
+      alphex-desktop:1.0 --novnc
 
-    docker run --rm -it --memory=128m --memory-swap=128m \
-      -e DISPLAY="$DISPLAY" \
-      -v /tmp/.X11-unix:/tmp/.X11-unix:ro \
-      alphex-desktop:1.0 --window
+Replace the example password with your own eight-character password. The command above uses Windows PowerShell line continuation (^). On Linux/macOS, replace the carets with backslashes or put the command on one line.
 
-Revoke the temporary permission after testing:
+Open this URL in Chrome, Firefox or Edge:
 
-    xhost -SI:localuser:root
+    http://127.0.0.1:6080/vnc.html?autoconnect=true&host=127.0.0.1&port=6080&path=websockify
 
-Press Escape or close the window to exit. This command targets local Linux X11. Wayland and Docker Desktop require host-specific display forwarding.
+Enter the same VNC password when noVNC prompts you.
 
-## Resource and rendering contract
+Useful commands:
 
-- RAM: 128 MiB constrained preview target; complete native OS compliance is not yet measured.
-- Storage: 200 MiB target for the eventual native system image; Docker test image dependencies are separate.
-- GPU: none; SDL_RENDERER_SOFTWARE is required.
-- 3D scene points are projected to 2D pixels and rendered on the CPU.
-- Frame-rate contract: requested range 1–160 FPS, with 160 FPS as the cap. Actual FPS depends on CPU, display server, resolution and point count. At least 1 FPS must be measured on each target device; this code alone cannot guarantee it.
+    docker logs -f alphex-novnc
+    docker stop alphex-novnc
+    docker rm alphex-novnc
 
-## Commands
+The host port is explicitly bound to 127.0.0.1, so this example is intended for access from the same computer only. Do not change it to 0.0.0.0 or expose port 6080 directly to the public Internet without a separately reviewed secure access layer.
 
-- alphex-desktop --self-test: software-renderer smoke test
-- alphex-desktop --benchmark 1..30: measured CPU software-renderer throughput
-- alphex-desktop --window: interactive point-cloud preview
-- alphex-server --self-test: headless Server profile configuration smoke test
-- alphex-server --version: print build version
+### Why does noVNC use 512 MiB here?
 
-The Server executable is a profile smoke-test, not a running native Server OS.
+The noVNC test additionally runs Xvfb, x11vnc, websockify and browser-display support processes. Its 512 MiB container limit is a test harness setting, not an Alphex OS RAM claim. The 128 MiB headless self-test above remains a separate constrained test. The complete native OS still needs its own system-wide RAM measurement.
+
+## 4. Rendering and resource contract
+
+- RAM target for the eventual constrained OS profile: 128 MiB total; not yet certified for a complete native OS.
+- Native system-image target: 200 MiB; Docker preview dependencies are separate.
+- GPU: none required; SDL_RENDERER_SOFTWARE is used.
+- Graphics path: 3D points are projected to 2D pixels and drawn by the CPU.
+- Frame-rate range: 1–160 FPS. 160 FPS is the cap; at least 1 FPS must be measured on a named device/workload and is not universally guaranteed.
+
+## 5. Other commands
+
+- alphex-desktop --self-test: software-renderer smoke test.
+- alphex-desktop --benchmark 1..30: measured CPU renderer benchmark.
+- alphex-desktop --window: interactive display mode when a host display is supplied.
+- alphex-server --self-test: headless Server profile configuration smoke test.
+- alphex-server --version: print build version.
+
+The Server executable is currently a profile smoke-test, not a production server daemon.

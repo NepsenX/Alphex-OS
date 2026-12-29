@@ -2,8 +2,7 @@ name: Alphex OS 1.0 Foundation
 on:
   push:
     branches:
-      - "aari/high-capability-stack-01"
-      - "release/**"
+      - main
   pull_request:
     branches:
       - main
@@ -12,9 +11,9 @@ permissions:
   contents: read
 jobs:
   cpu-only-build-and-test:
-    name: CPU-only build, renderer tests and Docker preview
+    name: CPU-only build, renderer tests and Docker + noVNC preview
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -26,13 +25,36 @@ jobs:
         run: make clean release
       - name: Build Docker preview
         run: docker build -f packaging/docker/Dockerfile -t alphex-desktop:1.0 .
-      - name: Test inside a 128 MiB container
+      - name: Test the constrained headless profile in 128 MiB
         run: |
           docker run --rm --memory=128m --memory-swap=128m \
             alphex-desktop:1.0 --self-test
           docker run --rm --memory=128m --memory-swap=128m \
             alphex-desktop:1.0 --benchmark 2
-      - name: Enforce Docker image storage target
+      - name: Test browser-accessible noVNC endpoint
+        run: |
+          set -e
+          docker run -d --name alphex-novnc-ci \
+            --memory=512m --memory-swap=512m \
+            -p 127.0.0.1:6080:6080 \
+            -e VNC_PASSWORD=AlpxVNC1 \
+            alphex-desktop:1.0 --novnc
+          cleanup() {
+            docker logs alphex-novnc-ci || true
+            docker rm -f alphex-novnc-ci >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          ready=0
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:6080/vnc.html >/dev/null; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          test "$ready" -eq 1
+          curl --fail --silent http://127.0.0.1:6080/vnc.html >/dev/null
+      - name: Enforce Docker preview image target
         run: |
           image_bytes="$(docker image inspect alphex-desktop:1.0 --format='{{.Size}}')"
           max_bytes="$((200 * 1024 * 1024))"
