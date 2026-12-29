@@ -94,7 +94,7 @@ If the root cause is uncertain, a test cannot be run, or the patch fails, the co
 | Track | Purpose | Current research data | What it can claim |
 |---|---|---|---|
 | AARI-RDP-02 | CPU/RAM demand forecast for DSA | Google Borg 2011-2 trace, CC-BY-4.0; one shard previously processed | Research forecast only; earlier tree lost to persistence on 3/4 test metrics |
-| AARI-SEC-01 | Rank vulnerable code samples and CWE risk | ays h ajavd/code-security-vulnerability-dataset, 175,419 rows; card declares Apache-2.0 | Research-only until upstream per-record provenance/licence audit is complete |
+| AARI-SEC-01 | Rank vulnerable code samples and CWE risk | ayshajavd/code-security-vulnerability-dataset, 175,419 rows; card declares Apache-2.0 | Research-only until upstream per-record provenance/licence audit is complete |
 | AARI-DBG-01 | Triage bug reports into 14 bug categories | stindardlogic/code-debugging-sft-50k, 50,000 examples; card declares Apache-2.0 and labels the data synthetic | Synthetic-data triage experiment; not proof of real-world fixes |
 | Repair-worker evaluation | Verify real patch quality through tests | SWE-bench Verified (500 cases) and other benchmark candidates | Evaluation only; never train/test on overlapping instances |
 
