@@ -19,40 +19,29 @@ There is no bootable ISO, Linux source tree, root filesystem, bootloader configu
 
 ## 2. High-priority findings
 
-### ENGINE-01 — Streaming parameters are not bounded
+### ENGINE-01 — Streaming argument bounds added; runtime measurements pending
 
 Files: `engine/alphex_stream.c`, `engine/alphex_stream.py`
 
-- The C program accepts dimensions, layer counts and tile rows without checking parse errors, zero values, practical maxima or multiplication overflow.
-- In C, `tile_rows=0` makes the row loop fail to make progress when `dim > 0`.
-- Very large dimensions can cause integer overflow, unreasonable allocations or excessive disk I/O.
-- The Python reference does not validate positive values and does not explicitly reject a truncated model read before unpacking it.
-- The claimed memory footprint is only demonstrated for selected small parameters. It is not enforced for arbitrary command-line inputs.
+**Branch change made:** both demonstrations now reject zero/negative/malformed/out-of-range values, enforce maximum dimensions/layers/tile rows and cap the generated file at 256 MiB. The C implementation uses a unique temporary file; the Python implementation checks short reads before unpacking.
 
-**Required fix:** strict argument parsing; positive and maximum bounds; checked multiplication; bounded allocation; short-read detection; explicit error codes; tests for zero, negative, malformed, huge and truncated inputs.
+**Still required:** run the updated CI workflow, add direct truncated-file unit tests, and measure process/cgroup memory under the largest supported parameters. The 20 MiB AARI target is not proven by these input bounds.
 
-### ENGINE-02 — The current ML governor is a demonstration, not a trained model
+### ENGINE-02 — Governor clearly labelled as synthetic and advisory; real model still absent
 
 File: `engine/alphex_ml_governor.c`
 
-- It initializes hand-written weights and performs 50 epochs over four hard-coded synthetic rows.
-- Those four examples do not constitute a representative training/evaluation dataset.
-- Training and inference are mixed into `main()`; no versioned offline model export, feature schema, held-out evaluation or model manifest exists.
-- It does not validate finite/range-bounded feature inputs.
-- The printed action names are illustrative strings; the program does not enforce an OS action.
-- The `drop pagecache` suggestion must not become an automatic action. It can cause avoidable I/O and performance regressions.
+**Branch change made:** output now identifies the program as a synthetic smoke test, calls the result an uncalibrated score rather than a probability, validates normalized finite features and prints recommendations only. Direct action-like labels such as dropping page cache have been removed. The OS policy gate is stated as the authority.
 
-**Required fix:** separate offline training from target inference; use a versioned generated model; retain deterministic fallback rules; validate inputs; return an advisory decision with confidence/UNKNOWN; let a separate policy gate authorize actions. Do not expose destructive memory or process controls directly to the model.
+**Still required:** create an offline training/export pipeline, feature schema, real labelled dataset, held-out evaluation, model manifest, C-export equivalence test and target-device footprint report. No real AARI model has been trained in this change.
 
-### ENGINE-03 — Streaming memory target is not enforced
+### ENGINE-03 — Demo allocations bounded; AARI runtime budget not enforced
 
 Files: `engine/alphex_stream.c`, `engine/alphex_stream.py`
 
-- The tile buffer is bounded only by the caller's `tile_rows` value.
-- The process does not self-enforce a 20 MiB cap or report cgroup `memory.peak`.
-- A small tile buffer does not mean the whole process is under the AARI budget; vectors, runtime, libraries and other allocations also count.
+**Branch change made:** fixed maximum dimensions and tile rows bound the demo's own allocations and generated file.
 
-**Required fix:** define a documented maximum dimension/tile size; measure peak RSS and cgroup memory; test at the maximum supported input; separate the demo's memory claim from a production inference claim.
+**Still required:** the demonstration does not enforce a 20 MiB process/cgroup limit, and its measurement is not a production AARI benchmark. Measure cgroup `memory.peak`, CPU usage and latency on a target-like environment. A small tile buffer alone does not prove the whole process fits the AARI budget.
 
 ## 3. Kernel and build findings
 
@@ -111,7 +100,8 @@ The build script is a reference blueprint. It does not yet define signed release
 
 ## 6. Review limitations
 
-- This review inspected the GitHub files listed above but did not compile them, boot a kernel, run on physical hardware, measure RSS/CPU or verify every Kconfig symbol against a selected upstream kernel.
-- No model was trained as part of this review.
-- No kernel patch was applied.
-- Findings must be rechecked after code changes and after the kernel baseline is selected.
+- The updated C/Python demos and CI workflow have been changed on this branch, but CI has not yet been confirmed successful at the time this audit was written.
+- This review has not booted a kernel, run on physical hardware, measured the AARI target RSS/CPU or verified every Kconfig symbol against a selected upstream kernel.
+- No real model was trained as part of this review; the governor remains a synthetic smoke demonstration.
+- No Linux kernel patch or device installation was performed.
+- Recheck all findings after CI and hardware validation.
