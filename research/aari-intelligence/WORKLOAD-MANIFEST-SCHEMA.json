@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AARI workload and device capability manifest",
+  "type": "object",
+  "required": ["workload", "device"],
+  "properties": {
+    "workload": {
+      "type": "object",
+      "required": ["name", "kind", "peak_ram_bytes", "storage_bytes", "required_cpu_cores"],
+      "properties": {
+        "name": {"type": "string"},
+        "kind": {"enum": ["llm", "game", "application", "dataset_job", "browser_task", "other"]},
+        "parameter_count": {"type": ["integer", "null"], "minimum": 0},
+        "quantization": {"type": ["string", "null"]},
+        "weights_bytes": {"type": ["integer", "null"], "minimum": 0},
+        "peak_ram_bytes": {"type": ["integer", "null"], "minimum": 0},
+        "peak_vram_bytes": {"type": ["integer", "null"], "minimum": 0},
+        "storage_bytes": {"type": ["integer", "null"], "minimum": 0},
+        "required_cpu_cores": {"type": ["number", "null"], "minimum": 0},
+        "requires_gpu": {"type": "boolean"},
+        "supported_architectures": {"type": "array", "items": {"type": "string"}},
+        "can_segment_safely": {"type": "boolean"},
+        "segment_manifest_verified": {"type": "boolean"},
+        "segment_requirements": {"type": ["object", "null"]},
+        "verified_quantized_alternatives": {"type": "array", "items": {"type": "object"}},
+        "authorized_remote": {"type": ["object", "null"]}
+      }
+    },
+    "device": {
+      "type": "object",
+      "required": ["ram_available_bytes", "storage_available_bytes", "cpu_cores_allowed", "gpu_available", "architecture"],
+      "properties": {
+        "ram_available_bytes": {"type": ["integer", "null"], "minimum": 0},
+        "storage_available_bytes": {"type": ["integer", "null"], "minimum": 0},
+        "cpu_cores_allowed": {"type": ["number", "null"], "minimum": 0},
+        "gpu_available": {"type": "boolean"},
+        "gpu_memory_bytes": {"type": ["integer", "null"], "minimum": 0},
+        "architecture": {"type": ["string", "null"]},
+        "busy": {"type": "boolean"}
+      }
+    }
+  }
+}
