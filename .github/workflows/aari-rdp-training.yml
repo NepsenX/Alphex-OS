@@ -1,21 +1,24 @@
-name: AARI-RDP-01 Research Training
+name: AARI Research Training and Validation
 
 on:
   pull_request:
     branches: [ main ]
     paths:
       - "research/aari-rdp-01/**"
+      - "research/aari-intelligence/**"
       - ".github/workflows/aari-rdp-training.yml"
       - "README.md"
       - "ARCHITECTURE.md"
       - "AARI-5H-AGENT-BRIEF.md"
+      - "AARI-INTELLIGENCE-STACK.md"
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  train:
+  rdp01-existing-baseline:
+    name: Reproduce AARI-RDP-01 baseline
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -27,38 +30,139 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install numpy==2.1.3 scikit-learn==1.6.1
-      - name: Test pipeline and C exporter with synthetic smoke data
+      - name: Synthetic pipeline and C-export smoke test
         run: |
           python research/aari-rdp-01/train.py --self-test --output-dir /tmp/aari-rdp-selftest
-      - name: Download one official Google Borg task_usage shard
+      - name: Download official Google Borg task_usage shard
         run: |
           set -euo pipefail
           curl --fail --location --retry 3 --retry-delay 3 --connect-timeout 30 \
             --max-time 900 --output /tmp/google-task-usage.csv.gz \
             https://commondatastorage.googleapis.com/clusterdata-2011-2/task_usage/part-00000-of-00500.csv.gz
           SIZE="$(stat -c %s /tmp/google-task-usage.csv.gz)"
-          echo "Downloaded compressed bytes: $SIZE"
           if [ "$SIZE" -lt 1000 ] || [ "$SIZE" -gt 1073741824 ]; then
             echo "Shard outside permitted 1 KB..1 GB size range"; exit 1
           fi
           sha256sum /tmp/google-task-usage.csv.gz | tee /tmp/google-task-usage.sha256
-      - name: Build real training data, train/evaluate one model and export C inference
+      - name: Train and evaluate RDP-01 on real trace
         run: |
           python research/aari-rdp-01/train.py \
             --input /tmp/google-task-usage.csv.gz \
             --output-dir /tmp/aari-rdp-01 \
             --max-raw-rows 1500000 \
             --max-examples 50000
-      - name: Recompile and execute exported model
+      - name: Recompile and execute exported C model
         run: |
           cd /tmp/aari-rdp-01
           gcc -std=c11 -O2 -Wall -Wextra -Werror aari_rdp01_smoke.c -o /tmp/aari-rdp01-smoke
           /tmp/aari-rdp01-smoke
           cp /tmp/google-task-usage.sha256 source-sha256.txt
-      - name: Upload training report and compact model
+      - name: Upload reproducibility artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AARI-RDP-01-training
+          name: AARI-RDP-01-baseline
           path: /tmp/aari-rdp-01/
           if-no-files-found: error
           retention-days: 30
+
+  resource-predictor-rdp02:
+    name: AARI-RDP-02 resource predictor comparison
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install CPU-only dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install numpy==2.1.3 scikit-learn==1.6.1 joblib==1.4.2
+      - name: Run grouped predictor comparison on official Google Borg trace
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 --retry-delay 3 --connect-timeout 30 \
+            --max-time 900 --output /tmp/google-task-usage.csv.gz \
+            https://commondatastorage.googleapis.com/clusterdata-2011-2/task_usage/part-00000-of-00500.csv.gz
+          python research/aari-intelligence/train_resource.py \
+            --input /tmp/google-task-usage.csv.gz \
+            --output-dir /tmp/aari-rdp-02 \
+            --max-raw-rows 1500000 \
+            --max-examples 50000
+      - name: Upload RDP-02 metrics and any eligible candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: AARI-RDP-02-resource-research
+          path: /tmp/aari-rdp-02/
+          if-no-files-found: error
+          retention-days: 30
+
+  security-classifier-sec01:
+    name: AARI-SEC-01 defensive vulnerability research
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install pinned CPU-only dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r research/aari-intelligence/requirements.txt
+      - name: Train and evaluate on the declared public dataset splits
+        run: |
+          python research/aari-intelligence/train_security.py \
+            --output-dir /tmp/aari-sec-01
+      - name: Upload research-only model and metrics
+        uses: actions/upload-artifact@v4
+        with:
+          name: AARI-SEC-01-research-only
+          path: /tmp/aari-sec-01/
+          if-no-files-found: error
+          retention-days: 30
+
+  debugger-triage-dbg01:
+    name: AARI-DBG-01 bug-category triage
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install pinned CPU-only dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r research/aari-intelligence/requirements.txt
+      - name: Train triage model on the card-declared synthetic corpus
+        run: |
+          python research/aari-intelligence/train_debug_triage.py \
+            --output-dir /tmp/aari-dbg-01
+      - name: Upload synthetic-triage research artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AARI-DBG-01-synthetic-triage
+          path: /tmp/aari-dbg-01/
+          if-no-files-found: error
+          retention-days: 30
+
+  policy-and-pipeline-tests:
+    name: AARI policy and model-pipeline tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install pinned CPU-only test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r research/aari-intelligence/requirements.txt
+      - name: Run automated policy, repair-gate and model smoke tests
+        run: |
+          python -m unittest discover \
+            -s research/aari-intelligence \
+            -p "test_*.py" \
+            -v
