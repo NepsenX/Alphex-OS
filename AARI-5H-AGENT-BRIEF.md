@@ -38,14 +38,14 @@ AARI means **Alphex Adaptive Resource Intelligence**. It is the intelligence and
 
 AARI's target limits are:
 
-- Maximum resident RAM for the AARI core process: **20 MiB**.
+- Maximum resident RAM for the AARI core process: **128 MB**.
 - Maximum local package, model, configuration and bounded state storage: **200 MB**.
-- CPU allocation: **starts from a minimum of 0.1 CPU and may scale up to the maximum CPU capacity allowed by the device/host policy**.
+- CPU allocation: **may scale up to the maximum CPU capacity allowed by the device/host policy; there is no fixed 0.1-CPU ceiling**.
 - GPU: **not used**.
 
-Important: 0.1 CPU is NOT the maximum CPU quota. It is the minimum starting allocation. The system may allow AARI to use more CPU, including the maximum CPU capacity made available by the host. Do not design the predictor as if it is permanently limited to 10% of one core.
+Important: the CPU is not capped at 0.1 CPU. The system may allow AARI/DSA to use the maximum CPU capacity made available by the host/device policy. Do not design the predictor as if it is permanently limited to 10% of one core.
 
-The 20 MiB RAM limit still matters. DSA must divide workloads into bounded segments so AARI can process or coordinate them without exceeding its core memory budget. CPU can scale up while RAM remains bounded. Do not assume that the whole Linux operating system or a compiler/test process must fit inside AARI's 20 MiB core budget; measure helper tools separately.
+The 128 MB RAM limit still matters. DSA must divide workloads into bounded segments so AARI can process or coordinate them without exceeding its core memory budget. CPU can scale up while RAM remains bounded. Do not assume that the whole Linux operating system or a compiler/test process must fit inside AARI's 128 MB core budget; measure helper tools separately.
 
 AARI uses no GPU. Every model and inference path in this mission must have a CPU-only route.
 
@@ -354,7 +354,7 @@ If an export tool such as emlearn supports the selected model type:
 
 Do not force an unsupported exporter. If export is not possible, document why and provide the smallest verified inference format available.
 
-Measure memory and CPU in the available environment. State clearly that a sandbox measurement is not the same as a real Alphex device measurement. The final 20 MiB resident budget is met only if measured under an explicitly documented workload using an appropriate process/cgroup measurement.
+Measure memory and CPU in the available environment. State clearly that a sandbox measurement is not the same as a real Alphex device measurement. The final 128 MB resident budget is met only if measured under an explicitly documented workload using an appropriate process/cgroup measurement.
 
 Create:
 
@@ -434,8 +434,8 @@ Follow every rule:
 10. Keep the model CPU-only and compact.
 11. The model only estimates CPU and memory demand. It does not make privileged system changes.
 12. DSA and the OS policy gate decide actual resource allocation.
-13. The 0.1 CPU figure is a minimum starting allocation. CPU use may scale up to the maximum host/device capacity permitted by policy.
-14. The AARI core memory target remains 20 MiB. Report actual measurements; do not infer it from the model size.
+13. CPU use may scale up to the maximum host/device capacity permitted by policy; there is no fixed 0.1-CPU ceiling.
+14. The AARI core memory target is a maximum of 128 MB. Report actual measurements; do not infer it from the model size.
 15. No GPU.
 16. Do not download or execute unknown binaries or samples.
 17. Respect rate limits and download only the data needed for this model.
