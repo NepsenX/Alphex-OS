@@ -44,6 +44,8 @@ These are related targets, not one binary that can boot unchanged on a PC, every
 
 See **[ARCHITECTURE.md](ARCHITECTURE.md)** for platform diagrams, runtime boundaries, AARI, the two DSA engines, security model, resource budget and roadmap.
 
+For AARI's measured model/workload targets—including large model routing, a minimum 1 FPS benchmark gate, security and test-driven repair—see **[AARI-HIGH-END-ACCEPTANCE.md](AARI-HIGH-END-ACCEPTANCE.md)** and **[AARI-INTELLIGENCE-STACK.md](AARI-INTELLIGENCE-STACK.md)**.
+
 ## AARI resource target
 
 The strict budget applies to the **AARI core process**, not the whole operating system:
