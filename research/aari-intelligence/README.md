@@ -1,6 +1,6 @@
 # AARI Intelligence Research Tracks
 
-This folder holds CPU-only research pipelines. Nothing in this folder grants production execution authority.
+This folder holds CPU-only research pipelines. Nothing in this folder grants production execution authority. `workload_router.py` provides the deterministic DSA routing prototype, and `WORKLOAD-MANIFEST-SCHEMA.json` defines the evidence required before it can route a workload.
 
 ## Track SEC-01 — code-security risk ranking
 
