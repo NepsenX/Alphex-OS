@@ -1,457 +1,496 @@
-# AARI — Five-Hour Research, Source Catalogue and Tiny-Model Mission
-## Alphex OS | Instructions for a small task agent
+# AARI — One Five-Hour Arena Agent Mission
+## Build a verified public telemetry dataset and train one compact resource-planning model
 
-**Maximum run time:** 5 hours  
-**Primary job:** research, catalogue, verify, build a clean dataset inventory and train/evaluate a compact model only when suitable real data and compute are available.  
-**Do not:** claim that Alphex OS is complete, change the kernel, apply upstream patches, or invent model/data metrics.
+**Run this as ONE task in Arena Agent Mode:** https://arena.ai/agent  
+**Maximum task duration:** five hours  
+**One final objective:** deliver AARI's first evidence-backed Resource Demand Predictor package, including a large verified catalogue of relevant public telemetry-data sources, one prepared training dataset, and one compact trained/evaluated model if the available licensed data supports it.
 
 ---
 
-## 0. Read this first — mission in simple words
+# PART A — COPY THIS MISSION INTO ARENA AGENT MODE
 
-You are a small language model executing a structured engineering assignment. You are not the final authority for Alphex OS architecture. Follow the steps in order. Work in small batches. Save evidence after each phase. When you cannot verify something, write **UNKNOWN** or **NOT VERIFIED** instead of guessing.
+You are working for the Alphex OS project. Complete the single mission described in this document. You have a maximum of five hours in this one agent run.
 
-Alphex needs one portable intelligence layer for three environments:
+You are a small language model, so do not rely on vague instructions or assume the user will explain missing steps. Read every section carefully. Follow the order. Use web research, files, coding and the sandbox/bash tools available to you. Work systematically and save artifacts as you go.
 
-1. **Desktop:** native Linux OS. The Linux kernel controls hardware and processes; a Linux distribution supplies the user space.
-2. **Mobile:** first integrate with supported Android devices using Android APIs. Android is already a Linux-based software stack, but device kernels, drivers, bootloaders and vendor interfaces vary.
-3. **Alphex Server OS:** the product name for a browser-hosted P2P peer runtime. It uses a Service Worker and browser APIs; it is not a conventional always-running Linux server. An idle Service Worker can be terminated and restarted, so it must persist state and resume tasks.
+## The only task you are assigned
 
-Important corrections:
+Build the first compact **AARI Resource Demand Predictor**.
 
-- **VCloud is a browser Service Worker-based runtime/workspace component. It is not a VPS, physical server or conventional VM.**
-- **Do not add a Blackhole SW layer.** Co-Model integrates through native and browser adapters.
-- No central application backend is intended for normal peer data processing. However, a P2P connection still needs a peer-discovery/signaling and ICE configuration strategy. Do not claim that a domain name alone connects all users.
-- AARI coordinates the system. It does not receive unrestricted kernel privileges. The OS policy gate always has final authority.
-- DSA means **Dynamic Segmentation Algorithm**: split work into bounded pieces, checkpoint, verify and resume.
-- The requested 20 MiB RAM / 200 MB local storage / 0.1 CPU / no GPU budget applies to the **AARI core process**, not the complete Linux OS, Android platform, browser or desktop. 0.1 CPU means about 10% of one logical CPU on average, not full CPU access.
-- Full code repair cannot be assumed to run entirely inside that tiny budget. AARI can triage, coordinate compilers/tests, use safe templates and request a separately budgeted Co-Model/Oracus worker when available.
+The predictor will help AARI and its Dynamic Segmentation Algorithm (DSA) estimate how much CPU and RAM a workload or job segment is likely to need. AARI will use these estimates to plan small segments, choose a safe execution order, checkpoint completed work and decide whether to use more of the CPU capacity available on the device.
 
-Repository files to read:
+Your one deliverable is a reproducible research-and-model package that answers:
 
-- `README.md`
-- `ARCHITECTURE.md`
-- `ENGINE-AUDIT.md`
-- `kernel/README.md`
-- `kernel/configs/*.config`
-- `kernel/scripts/build-alphex-kernel.sh`
-- `engine/alphex_ml_governor.c`
-- `engine/alphex_stream.c`
-- `engine/alphex_stream.py`
+1. Which public, legally usable operating-system or computing telemetry datasets contain useful CPU and memory measurements?
+2. Which sources are large enough and well-documented enough to support AARI model development?
+3. Can you combine one or more verified sources into a clean, time-aware training dataset?
+4. Can you train and evaluate ONE compact model that predicts a future CPU-demand value and a future memory-demand value?
+5. Can the model be exported into a small CPU-only inference form and measured honestly?
+6. What is still missing before AARI can safely use this model?
 
-The audit document contains known issues. Confirm them; do not silently assume they are fixed.
+All dataset discovery, source listing, cleaning, training, testing and documentation are steps toward this one final model package. They are NOT separate unrelated projects.
 
-## 1. Your five-hour goal
+Do not perform a general Alphex repository audit. Do not research every Linux distribution. Do not catalogue unrelated software repositories. Do not collect random GitHub issue lists. Do not implement a debugger, security filter, kernel scheduler or P2P network in this run. Those are different future missions.
 
-At the end of five hours, deliver a verified research package that answers:
+## Understand AARI and its actual resource budget
 
-1. Which upstream OS/kernel/build projects are most useful for Alphex Desktop and Mobile?
-2. Which repositories contain relevant resource-management, scheduler, memory, storage, browser/P2P and test-system ideas?
-3. Which public issue → merged pull request/commit → test chains demonstrate real fixes that might inform Alphex?
-4. Which lawful, public datasets actually exist for resource telemetry, performance, kernel failures, diagnostics and defensive security classification?
-5. Is there enough appropriate labelled data to train a useful compact AARI model?
-6. Can a candidate model be exported to portable C and fit the real budget after measuring it?
-7. What must be implemented in DSA, the debugger, security filter and rollback workflow?
-8. What facts remain unknown and need a human decision?
+AARI means **Alphex Adaptive Resource Intelligence**. It is the intelligence and workload-planning layer of Alphex OS. The first model you build in this mission is only one narrow part of AARI.
 
-Prioritize high-quality evidence over huge unverified lists. A catalogue entry without a verified URL, date/version and licence status is not a verified source.
+AARI's target limits are:
 
-## 2. Rules for a small agent
+- Maximum resident RAM for the AARI core process: **20 MiB**.
+- Maximum local package, model, configuration and bounded state storage: **200 MB**.
+- CPU allocation: **starts from a minimum of 0.1 CPU and may scale up to the maximum CPU capacity allowed by the device/host policy**.
+- GPU: **not used**.
 
-Follow these rules literally:
+Important: 0.1 CPU is NOT the maximum CPU quota. It is the minimum starting allocation. The system may allow AARI to use more CPU, including the maximum CPU capacity made available by the host. Do not design the predictor as if it is permanently limited to 10% of one core.
 
-- Read the repository documents before searching.
-- Work one category at a time. Save each batch immediately.
-- Use canonical project/repository URLs and exact file/issue/PR/commit links.
-- Record when you checked a page. Do not describe old project status as current without a recent check.
-- A GitHub issue is not proof of a fix. Link the merged PR or commit and the test evidence.
-- A benchmark result is not portable unless hardware, version, options and measurement method are recorded.
-- Check the licence for the exact dataset or code component. If unclear, set `license_status=UNKNOWN` and `permitted_use=catalogue_only`.
-- Do not clone/download entire kernel or distro repositories just to count files. Use APIs, source indexes, release pages and targeted documents.
-- Do not scrape aggressively. Respect API limits, robots rules and project terms. Cache metadata and back off on rate limits.
-- Do not collect private data, credentials, keys, personal records or unredacted system logs.
-- Do not download or execute unknown binaries, live malware or unreviewed kernel patches.
-- Do not modify kernel configs, bootloader settings, security policies or the default branch.
-- Do not auto-merge pull requests or install anything on a real device.
-- Never invent record counts, dataset sizes, labels, licence names, benchmark scores, training completion or model metrics.
-- Mark every result **VERIFIED**, **PARTIAL**, **SYNTHETIC**, **PROPOSED** or **NOT VERIFIED**.
-- If time runs low, reduce the number of records and keep evidence. Do not fabricate a full catalogue.
+The 20 MiB RAM limit still matters. DSA must divide workloads into bounded segments so AARI can process or coordinate them without exceeding its core memory budget. CPU can scale up while RAM remains bounded. Do not assume that the whole Linux operating system or a compiler/test process must fit inside AARI's 20 MiB core budget; measure helper tools separately.
 
-## 3. Research priority and source map
+AARI uses no GPU. Every model and inference path in this mission must have a CPU-only route.
 
-Research these categories in order. These are starting points, not an instruction to adopt every project.
+## What the first model must predict
 
-### A. Linux kernel and native OS foundations
+Name the model:
 
-- Linux kernel source: https://github.com/torvalds/linux
-- Linux kernel documentation: https://docs.kernel.org/
-- Active stable/LTS releases: https://www.kernel.org/category/releases.html
-- Buildroot: https://github.com/buildroot/buildroot
-- Buildroot manual: https://buildroot.org/downloads/manual/manual.html
-- OpenEmbedded Core: https://github.com/openembedded/openembedded-core
-- Yocto Project: https://www.yoctoproject.org/ and https://docs.yoctoproject.org/
-- Alpine package/build sources: https://github.com/alpinelinux/aports
-- systemd: https://github.com/systemd/systemd
+**AARI-RDP-01 — Resource Demand Predictor**
 
-Questions: What does each project build? Which architectures does it support? What is its update model? What licence applies? Is it suited to a full desktop, embedded image or build system? What is the maintenance and hardware-compatibility evidence?
+Its purpose is to estimate the near-future CPU and memory demand of a workload or task segment.
 
-### B. Mobile platform
+Prefer a time-series approach when the selected data contains time-ordered observations.
 
-- Android platform architecture: https://developer.android.com/guide/platform
-- Android Open Source Project: https://source.android.com/
-- postmarketOS project: https://postmarketos.org/
+Suggested inputs, only when the dataset actually contains them:
 
-Questions: Which parts are Linux kernel, Android framework, HAL, bootloader and device-specific drivers? Which APIs can an application/node use without replacing the device OS? Which mobile devices have explicit port support? Do not claim universal compatibility.
+- recent CPU usage;
+- recent memory usage or memory working-set size;
+- recent CPU and memory utilization changes;
+- number of active tasks, jobs or processes;
+- task/job duration or age;
+- requested CPU and memory, when available;
+- disk I/O rate or bytes read/written, when available;
+- network I/O rate, when available;
+- timestamp/time-window information, encoded without leaking future information.
 
-### C. Memory, scheduling, storage and measurement
+Suggested outputs:
 
-- Linux PSI documentation: https://docs.kernel.org/accounting/psi.html
-- Linux DAMON: https://docs.kernel.org/mm/damon/
-- sched_ext: https://github.com/sched-ext/scx
-- Linux Test Project: https://github.com/linux-test-project/ltp
-- Intel LKP tests: https://github.com/intel/lkp-tests
-- Phoronix Test Suite: https://github.com/phoronix-test-suite/phoronix-test-suite
-- KernelCI: https://kernelci.org/
-- syzkaller: https://github.com/google/syzkaller
+- predicted CPU demand for the next time window;
+- predicted memory demand for the next time window.
 
-Questions: Does the source provide a tool, test suite, benchmark, kernel feature or actual labelled dataset? What overhead does it introduce? What kernel version does it require? Is it appropriate for production, experimentation or reference only?
+Use the real units supplied by the source, then document normalization. If sources use incompatible units, convert them carefully and write the conversion rule.
 
-Do not assume that enabling every feature improves a device. Look for repeatable comparisons on similar hardware.
+Do not invent PSI values if a dataset does not contain PSI. Do not invent process counts, memory labels or hardware metadata. Missing fields must remain missing or be excluded with an explicit explanation.
 
-### D. Browser runtime, P2P and VCloud
+A practical first baseline is a small decision-tree regressor or another compact regression model supported by the chosen export tool. Compare it against a simple persistence baseline: predict that the next value will equal the latest observed value. The ML model is useful only if it performs better on held-out data without exceeding the target footprint.
 
-- Service Worker lifecycle: https://developer.mozilla.org/en-US/docs/Web/API/ServiceWorkerGlobalScope
-- WebRTC peer connections: https://webrtc.org/getting-started/peer-connections
-- WebRTC connectivity and signaling: https://developer.mozilla.org/en-US/docs/Web/API/WebRTC_API/Connectivity
+## What counts as real training data
 
-Questions: What can a Service Worker do? When can it be terminated? What must be persisted? What is the browser's limit on background execution? How are peers introduced to one another? Which ICE/STUN/TURN services or peer-mediated alternatives are required? What happens when a user's browser closes or goes offline?
+Real training data must come from an authentic public dataset or a dataset that the project owner has explicitly provided and authorized for this use.
 
-Do not describe a browser Service Worker as a persistent Linux server.
+A public source is not automatically approved for training. Verify the exact dataset version, licence, terms and permitted use.
 
-### E. AARI compact ML
+Keep three kinds of material separate:
 
-- emlearn: https://github.com/emlearn/emlearn
-- emlearn documentation: https://emlearn.readthedocs.io/
-- ONNX Runtime custom/minimal builds: https://onnxruntime.ai/docs/build/custom.html
+1. **REAL DATA:** actual measurements from a real system, cluster, server, device or benchmark run.
+2. **SYNTHETIC DATA:** values generated by your own script for testing code paths. Synthetic data may test the pipeline but cannot prove real-world model performance.
+3. **METADATA ONLY:** a dataset page, repository, benchmark tool, technical paper or catalogue record that describes data but does not itself provide a usable measurement file.
 
-emlearn is a candidate because it can convert supported models trained in Python to C99 inference code. Confirm the exact model types supported by the version you inspect. Measure the actual exported model; published minimum sizes are not guarantees for Alphex.
+Do not report metadata-only sources as training datasets. Do not report a benchmark tool as a dataset. Do not report synthetic rows as real observations. Do not invent record counts, dataset sizes, labels, licences, checksums or accuracy.
 
-Do not use a large general-purpose LLM as the first AARI model. The first model should solve one measurable task.
+If no appropriate dataset can be lawfully downloaded or accessed during this run, do not fake training. Finish the verified dataset catalogue, create the preprocessing/training pipeline, test it with clearly marked synthetic smoke data, and report **NO REAL MODEL TRAINED**.
 
-## 4. Dataset catalogue — what to collect
+## Your work must stay focused
 
-Create a catalogue of at least **20 dataset candidates** where evidence permits. A candidate is not automatically approved for training.
+Only collect sources useful for predicting CPU and RAM demand. A large list of unrelated repositories is not useful.
 
-Target domains:
+Your catalogue target is **20 or more dataset candidates or clearly distinguished telemetry-data sources**, if that many can be verified within the time limit. A candidate counts only when you have a canonical source URL and evidence about what measurements it contains. Aim for quality and coverage rather than a fake target count.
 
-1. CPU/memory/I/O telemetry and pressure.
-2. Kernel failures, regressions and test reports.
-3. Performance benchmarks with machine metadata.
-4. Compiler/static-analysis diagnostics and verified repair examples.
-5. Defensive security advisories and software-vulnerability metadata.
+Include large cluster traces, cloud workload traces, system performance traces and public benchmark telemetry where permitted. Search for datasets from academic research, research institutions, public cloud/cluster projects, operating-system performance projects and reputable data archives.
 
-For each candidate, record:
+For every candidate, say whether it is:
+- an actual downloadable measurement dataset;
+- a data portal/index;
+- a benchmark or telemetry collection tool;
+- a paper describing data without a downloadable dataset;
+- or unsuitable for the AARI-RDP-01 task.
 
-- canonical URL and host;
-- dataset/project name and owner;
-- domain and intended AARI task;
-- version or retrieval date;
-- exact licence and terms URL, or UNKNOWN;
-- file format and schema summary;
-- record count and size only when measured or published;
-- labels available and how they were produced;
-- hardware/software metadata;
-- known bias, missing fields, duplicates and leakage risk;
-- private/sensitive data review;
-- whether it is approved for training, evaluation, catalogue-only or rejected;
-- retrieval method and SHA-256 when an actual file is downloaded.
+Do not spend time collecting GitHub issue/fix chains or cataloguing every kernel project.
 
-**Important distinction:** kernel source code, GitHub issues, pull requests, test tools and benchmark suites are not necessarily training datasets. Catalogue them in the source inventory unless they provide a real labelled dataset with explicit terms.
+---
 
-Never combine train and test examples from the same host/time window if that would leak nearly identical workload patterns.
+# PART B — EXACT EXECUTION PROCEDURE
 
-## 5. Big public-source inventory
+Follow these phases in order. They are time blocks inside ONE continuous task whose final deliverable is AARI-RDP-01. Do not switch to a different task when a phase ends.
 
-Create a target of:
+## Phase 1 — Understand and define the dataset target
+**Time budget: first 20 minutes**
 
-- **80 repository/project records** across Linux, build systems, mobile, desktop, browser/P2P, memory/scheduling, test systems and compact ML;
-- **30 verified issue → merged fix → test evidence chains**;
-- **20 dataset candidates** with licence and schema status.
+1. Read the Alphex files listed below if the repository is accessible:
+   - README.md
+   - ARCHITECTURE.md
+   - ENGINE-AUDIT.md
+   - engine/alphex_ml_governor.c
+2. Read the resource-budget section in this mission.
+3. Create a file called `00-model-scope.md`.
+4. In that file, write in your own words:
+   - what AARI is;
+   - what DSA needs from the model;
+   - why CPU demand and memory demand are the first predictions;
+   - what 20 MiB RAM means;
+   - why 0.1 CPU is the minimum starting allocation, not a maximum cap;
+   - why GPU use is prohibited for this model;
+   - what counts as real versus synthetic data.
+5. Define a single prediction horizon. Prefer the next time window available in the data. If the datasets have different sampling periods, keep their source intervals separate or convert them with a documented method.
+6. Create an initial JSON feature-schema draft. Do not guess fields that do not exist.
 
-These are targets, not permission to invent. If you can verify only 35 projects, 8 issue-fix chains or 7 dataset candidates in the time available, deliver those and explain why.
+At the end of this phase you must know exactly what model and data you are searching for.
 
-### Repository record format — JSONL
+## Phase 2 — Find and catalogue relevant public datasets
+**Time budget: next 70 minutes**
 
-One JSON object per line in `02-project-catalogue.jsonl`:
+Search widely, but only for CPU/RAM/time-series workload measurements.
+
+Search for terms similar to:
+- public cluster workload trace CPU memory dataset;
+- cloud datacenter workload trace CPU memory;
+- public server resource utilization time series;
+- operating-system performance telemetry dataset;
+- HPC job resource usage trace;
+- public virtual-machine CPU memory utilization trace;
+- system performance benchmark measurements with machine metadata.
+
+These phrases are search directions, not proof that a dataset exists. Open the original data-provider page or paper. Do not rely on search snippets alone.
+
+For each candidate:
+
+1. Open its canonical source page.
+2. Confirm the owner or publisher.
+3. Locate the exact dataset version or download location.
+4. Identify whether CPU and memory are measured, requested, estimated or merely described.
+5. Record the sampling interval or observation granularity.
+6. Record format and published/downloadable size, when stated.
+7. Locate the dataset-specific licence and terms.
+8. Check whether commercial use or model training is permitted. If unclear, mark UNKNOWN and do not train on it.
+9. Identify whether it includes time ordering, machine IDs, task IDs or workload identifiers.
+10. Note obvious limitations, privacy concerns and missing fields.
+
+Create:
+
+- `01-dataset-catalogue.jsonl` — one JSON object per candidate;
+- `01-dataset-catalogue.csv` — a human-readable table with the same key fields;
+- `01-source-notes.md` — brief evidence notes and source URLs.
+
+Use this JSONL record structure:
 
 ```json
 {
-  "record_id": "proj-0001",
-  "project": "Project name",
-  "repository_url": "https://github.com/owner/repo",
-  "domain": "kernel|build|desktop|mobile|browser|p2p|memory|scheduler|storage|testing|ml",
-  "role": "kernel|distribution|build_system|library|test_suite|benchmark|research",
-  "default_branch": "verified value or UNKNOWN",
-  "latest_checked_commit_or_release": "exact value or UNKNOWN",
+  "dataset_id": "rdp-data-0001",
+  "dataset_name": "Exact public dataset name",
+  "publisher": "Verified publisher",
+  "canonical_url": "Original dataset page",
+  "download_url": "Exact data URL or UNKNOWN",
+  "dataset_version": "Exact release or UNKNOWN",
   "last_checked_utc": "ISO-8601 timestamp",
-  "license": "SPDX identifier or UNKNOWN",
-  "license_source_url": "URL",
-  "architectures": ["verified architectures only"],
-  "usefulness_to_alphex": "specific evidence-based explanation",
-  "adoption_class": "evaluate|reference_only|possible_dependency|not_suitable",
-  "integration_cost": "low|medium|high|UNKNOWN",
-  "compatibility_risks": ["specific risks"],
-  "evidence_urls": ["README, docs, release or test links"],
-  "status": "VERIFIED|PARTIAL|NOT VERIFIED"
+  "source_type": "measurement_dataset|data_portal|benchmark_tool|paper_only|unsuitable",
+  "cpu_measurements": "measured|requested|estimated|not_present|unknown",
+  "memory_measurements": "measured|requested|estimated|not_present|unknown",
+  "time_series": true,
+  "sampling_interval": "Exact value or UNKNOWN",
+  "machine_or_host_metadata": "available fields or UNKNOWN",
+  "task_or_job_metadata": "available fields or UNKNOWN",
+  "format": "CSV|JSON|Parquet|database|other|UNKNOWN",
+  "published_size": "Exact published size or UNKNOWN",
+  "licence": "Exact name or UNKNOWN",
+  "licence_url": "Exact licence URL or UNKNOWN",
+  "training_permission": "yes|no|unclear",
+  "privacy_review": "passed|pending|rejected",
+  "quality_notes": "Specific limitations",
+  "aari_relevance": "high|medium|low|none",
+  "decision": "selected|reserve|catalogue_only|reject",
+  "evidence_status": "VERIFIED|PARTIAL|NOT_VERIFIED"
 }
 ```
 
-Do not copy source code into the catalogue. Record links and a short original summary.
+Never fill unknown values with guesses. Use `UNKNOWN` where needed. A candidate with unknown training permission can remain in the catalogue but cannot be used to train the model.
 
-### Verified upstream fix record — JSONL
+The goal is to find a broad source list. Do not download every large dataset. Move only to the strongest lawful candidate sources.
 
-One object per confirmed chain in `03-upstream-fix-catalogue.jsonl`:
+## Phase 3 — Select and obtain the best training data
+**Time budget: next 55 minutes**
 
-```json
-{
-  "record_id": "fix-0001",
-  "project": "Project name",
-  "affected_component": "component",
-  "issue_url": "exact issue URL",
-  "fix_pr_or_commit_url": "exact merged PR or commit URL",
-  "fix_status": "merged|released|partially_verified",
-  "affected_versions": "verified range or UNKNOWN",
-  "fixed_version": "exact release or UNKNOWN",
-  "root_cause_category": "memory|scheduler|driver|storage|race|resource_leak|build|other",
-  "test_evidence_url": "CI/test URL or UNKNOWN",
-  "licence": "SPDX or UNKNOWN",
-  "relevance": "how the engineering lesson may apply to Alphex",
-  "porting_warning": "why it cannot be copied blindly",
-  "status": "VERIFIED|PARTIAL"
-}
-```
+1. Compare all catalogue entries.
+2. Choose one primary dataset, or a small number of compatible datasets, based on:
+   - actual measured CPU and memory fields;
+   - time-series continuity;
+   - documented sampling intervals;
+   - accessible files;
+   - clear training permission;
+   - useful host/task metadata;
+   - reasonable data quality.
+3. Explain why the selected data is better than the alternatives.
+4. Prefer a sample or a small number of shards first. Do not download terabytes or consume the whole sandbox disk.
+5. Verify file type, size and checksum after download.
+6. Inspect a sample of records and confirm the schema against the original documentation.
+7. Check duplicates, missing values, inconsistent units, impossible values and gaps in timestamps.
+8. Keep source provenance attached to every derived file.
 
-A fix is VERIFIED only when the issue, accepted fix and relevant test/release evidence can be followed. If any link is absent, mark PARTIAL.
+Create:
 
-### Dataset record — JSONL
+- `02-selected-dataset.md`;
+- `02-download-manifest.json`;
+- `02-data-sample-summary.json`.
 
-Use this format in `04-dataset-catalogue.jsonl`:
+If no candidate is suitable, explain exactly why. Do not silently select a dataset with unclear training permission.
 
-```json
-{
-  "dataset_id": "data-0001",
-  "name": "Dataset name",
-  "source_url": "canonical source URL",
-  "domain": "telemetry|kernel_failure|benchmark|diagnostics|security",
-  "version_or_date": "verified release/retrieval date or UNKNOWN",
-  "license": "SPDX identifier or UNKNOWN",
-  "terms_url": "exact licence/terms URL",
-  "format": "jsonl|csv|parquet|text|other|UNKNOWN",
-  "schema_summary": "short description",
-  "record_count": null,
-  "size_bytes": null,
-  "labels": "which real labels exist",
-  "hardware_metadata": "available fields or UNKNOWN",
-  "sensitive_data_review": "passed|pending|rejected",
-  "quality_risks": ["bias, leakage, stale data, missing labels, etc."],
-  "permitted_use": "training|evaluation|catalogue_only|rejected",
-  "checksum_sha256": null,
-  "status": "VERIFIED|PARTIAL|NOT VERIFIED"
-}
-```
+## Phase 4 — Prepare one training dataset
+**Time budget: next 45 minutes**
 
-Use JSON null when an exact count/size/hash is unknown. Do not guess.
+Create a reproducible Python preprocessing program called `prepare_data.py`.
 
-## 6. AARI model plan — train only what the data supports
+It must:
 
-### First model candidates
+1. Read only the selected, licence-approved source files.
+2. Validate input columns and data types.
+3. Reject or explicitly handle malformed rows.
+4. Normalize CPU and memory units consistently.
+5. Preserve timestamps and host/task group identifiers where available.
+6. Order observations chronologically within each host or task.
+7. Build features from past observations only.
+8. Build labels from a later observation only.
+9. Never use future values in input features.
+10. Split training, validation and test data by host/device or workload group and time to reduce leakage.
+11. Report the number of rows before and after cleaning.
+12. Report missing values, dropped rows and reasons.
+13. Write the processed dataset in a documented format such as Parquet or CSV.
+14. Save a provenance file linking each processed dataset to its original source, version, licence and checksum.
 
-| Model | Input | Output | Suggested baseline |
-|---|---|---|---|
-| Resource pressure | normalized RAM, PSI, CPU, I/O and swap samples | low / medium / high / UNKNOWN | Small decision tree; compare a linear baseline |
-| Short-horizon pressure | time-window summary | near-future pressure band | EWMA first; compare small regression only if data supports it |
-| Task cost | task class, input bytes, recent measured cost | estimated RAM/time/CPU bucket | Small decision tree/regression |
-| Diagnostic triage | normalized compiler/test error category and context fields | error family / severity suggestion | Deterministic mapping first; small classifier only with labelled examples |
-| Security-policy triage | verified package provenance and approved behaviour metadata | allow / review / deny suggestion | Deterministic rules and signed allowlists; ML must not grant permission |
+Suggested feature schema (use only fields that actually exist):
 
-### Training procedure
+- `cpu_util_t`: CPU utilization in the current observation;
+- `cpu_util_t_minus_1`: CPU utilization in the previous observation;
+- `memory_util_t`: memory utilization in the current observation;
+- `memory_util_t_minus_1`: memory utilization in the previous observation;
+- `cpu_delta`: change from previous to current CPU utilization;
+- `memory_delta`: change from previous to current memory utilization;
+- `active_task_count`: current task count, only if present;
+- `requested_cpu`: requested CPU, only if present;
+- `requested_memory`: requested memory, only if present;
+- `io_read_rate` and `io_write_rate`: only if present and well-defined.
 
-1. Inspect the dataset licence and label semantics before using it.
-2. Select one narrow task. Do not train five weak models at once.
-3. Write a feature schema with units, scaling, missing-value rules and version.
-4. Split data by machine/device and time, not random adjacent rows alone.
-5. Keep a final held-out test set untouched until model selection is complete.
-6. Train a simple baseline first.
-7. Compare against a deterministic baseline and a small tree model.
-8. Evaluate precision, recall, F1, confusion matrix, calibration, false negatives and false positives.
-9. Check out-of-distribution inputs. Return UNKNOWN rather than a confident guess.
-10. Export to C using emlearn only if the selected estimator is supported by the inspected version; otherwise document a simple hand-coded inference implementation or choose another proven exporter.
-11. Compare host-language prediction and C prediction on the same test rows.
-12. Measure actual binary size, model size, peak RSS, CPU time and inference latency on a documented target-like environment.
-13. Save the exact random seed, library versions, dataset version, feature schema and model checksum.
+Targets:
 
-**Do not claim a model is trained on real data if only synthetic samples were used.** Synthetic rows are acceptable for testing parsing, serialization and CI, but must be labelled SYNTHETIC and must not appear as real-world accuracy.
+- `target_cpu_next`: observed CPU demand in the next selected time window;
+- `target_memory_next`: observed memory demand in the next selected time window.
 
-### What not to do
+If the source contains only job-level records rather than repeated time-series samples, change the task to a clearly documented job-demand estimate. Do not pretend it is a next-window time-series prediction.
 
-- Do not attempt to train a general-purpose LLM within this five-hour task.
-- Do not assume a 20 MiB language model can generate reliable, complex kernel or application fixes.
-- Do not train from arbitrary GitHub comments as if they were labelled telemetry.
-- Do not use data with unknown licence/provenance.
-- Do not optimize only accuracy; a false negative or false positive can have different operational costs.
-- Do not let a model call privileged kernel or filesystem operations.
+Create:
 
-If no suitable public labelled telemetry dataset exists, the correct result is: **NO REAL MODEL TRAINED**. Deliver the feature schema, data plan, training script and synthetic pipeline test separately.
+- `03-feature-schema.json`;
+- `03-preprocessing-report.md`;
+- `03-preprocessing-report.json`;
+- `03-training-data/` with the processed approved dataset or approved sample.
 
-## 7. Debugger, filter and DSA specification
+Keep the data small enough to process safely. If necessary, stream one chunk at a time and save intermediate outputs.
 
-### AARI Debugger
+## Phase 5 — Train ONE compact CPU-only model
+**Time budget: next 50 minutes**
 
-Use this workflow:
+Train only the AARI-RDP-01 predictor. Do not train separate classifiers for security, debugging or other unrelated tasks in this run.
 
-1. Capture the smallest relevant compiler/test/runtime error and remove secrets/private data.
-2. Identify language, toolchain, source revision and affected component.
-3. Classify severity and confidence.
-4. Reproduce in a disposable worktree/container/VM with a strict resource limit.
-5. Identify the likely cause using compiler output, static analysis, tests and known issue/fix evidence.
-6. Propose the smallest patch or a deterministic repair template.
-7. Run formatter, compiler, static checks, unit tests and focused regression tests.
-8. Compare behaviour with the baseline.
-9. Apply only low-risk approved changes in a branch.
-10. Roll back if any required test or health check fails.
+1. Create `train_model.py`.
+2. Implement a simple baseline that predicts the next value from the current value.
+3. Train a compact model, preferably a shallow decision-tree regressor or another small model supported by an appropriate C exporter.
+4. Train a CPU-demand predictor and a memory-demand predictor. These may be two small outputs/models within the same AARI-RDP-01 package.
+5. Tune only a small number of parameters. Do not spend the time on a huge hyperparameter search.
+6. Use the already-separated training and validation sets.
+7. Do not look at the final test labels while choosing model parameters.
+8. Save the trained model and exact library versions.
+9. Save the random seed and all feature definitions.
+10. If the dataset does not contain enough usable observations, stop training and explain the blocker.
 
-Severity suggestion:
+Do not use a large language model. Do not use a GPU. Do not claim the model has learned how to repair code. Its only task is to estimate near-future resource demand.
 
-- **P0:** boot failure, data loss, privilege boundary issue or severe security regression — stop automation, require administrator.
-- **P1:** critical feature/service failure — rollback to known-good state where safe.
-- **P2:** contained functional defect — propose and test a minimal patch.
-- **P3:** warning or optimization — report/queue.
+Create:
 
-A test pass is evidence, not a guarantee that the patch cannot cause another problem.
+- `04-training-report.md`;
+- `04-model-manifest.json`;
+- `04-model-artifacts/`;
+- `04-training-metrics.json`.
 
-### Defensive code filter
+## Phase 6 — Evaluate and check export/footprint
+**Time budget: next 35 minutes**
 
-The user asks AARI to filter out disallowed system-hacking code. Implement this as a defensive **policy filter**, not a filename keyword deletion tool.
+Evaluate on the untouched test split.
 
-- Deny integration or execution of clearly unauthorized destructive behaviour, credential theft, unauthorized persistence, privilege abuse or attempts to bypass permission checks.
-- Use source provenance, package signatures, declared purpose and behaviour context.
-- Maintain an explicit allowlist for trusted OS components and legitimate development/diagnostic tools.
-- If uncertain, classify UNKNOWN and prevent execution until reviewed.
-- Never silently delete user files or trusted tools.
-- Never allow the ML model to edit its own filter rules or grant itself permissions.
+For both CPU and memory predictions, report:
 
-### DSA
+- mean absolute error (MAE);
+- root mean squared error (RMSE);
+- baseline MAE/RMSE;
+- improvement or regression relative to the baseline;
+- prediction latency;
+- model artifact size;
+- number of test observations.
 
-DSA is deterministic. ML only helps estimate task cost.
+If the dataset supports grouping by host, report performance by host or workload group. Do not report only one aggregate number if it hides major failures.
 
-- Validate the task and inputs.
-- Estimate memory, CPU, I/O and time.
-- Split by dependencies and bounded resource cost.
-- Run one segment at a time by default.
-- Checkpoint after verified output.
-- Stop on quota violation or repeated test failure.
-- Resume only from a verified checkpoint.
-- Never publish partial output as completed.
-- Parallelize only when safe and budgeted.
+Check:
 
-## 8. Five-hour schedule
+- train/test leakage;
+- unrealistic predictions outside valid ranges;
+- missing/unknown input handling;
+- behavior when a feature is absent;
+- behavior on a host or workload not seen during training.
 
-| Time | Work | Deliverable |
-|---|---|---|
-| 00:00–00:20 | Read repo files and confirm audit findings | `01-repository-review.md` |
-| 00:20–01:05 | Compare kernel/build/mobile/browser foundations | `02-platform-matrix.csv` + source notes |
-| 01:05–02:00 | Catalogue upstream repositories and tools | `02-project-catalogue.jsonl` |
-| 02:00–02:45 | Find verified issue → merged fix → test chains | `03-upstream-fix-catalogue.jsonl` |
-| 02:45–03:25 | Catalogue public datasets and licence/schema evidence | `04-dataset-catalogue.jsonl` |
-| 03:25–03:45 | Define feature schema and leakage-safe split | `05-feature-schema.json` + `05-model-plan.md` |
-| 03:45–04:25 | Train/evaluate one compact model only if suitable real data exists; otherwise test the pipeline with labelled synthetic data | `06-training/` |
-| 04:25–04:45 | Detail DSA, debugger, defensive filter and policy gate | `07-aari-workflows.md` |
-| 04:45–05:00 | Validate files, hashes, metrics and limitations | `08-final-report.md` |
+Return UNKNOWN or a conservative fallback when the input is outside the training distribution.
 
-Save work after every phase. If a phase is incomplete at its time boundary, mark it PARTIAL and move on.
+If an export tool such as emlearn supports the selected model type:
 
-## 9. Required output folder and files
+1. Export the model to CPU-only C inference code.
+2. Compile the exported code if the environment has the required compiler.
+3. Compare C predictions with the original Python model on the same test samples.
+4. Record the maximum numerical difference.
+5. Measure the exported model's binary and data size.
 
-Create the following structure:
+Do not force an unsupported exporter. If export is not possible, document why and provide the smallest verified inference format available.
+
+Measure memory and CPU in the available environment. State clearly that a sandbox measurement is not the same as a real Alphex device measurement. The final 20 MiB resident budget is met only if measured under an explicitly documented workload using an appropriate process/cgroup measurement.
+
+Create:
+
+- `05-evaluation-report.md`;
+- `05-evaluation-metrics.json`;
+- `05-export-validation.md`;
+- `05-footprint-report.md`.
+
+## Phase 7 — Package the exact final result
+**Time budget: final 25 minutes**
+
+1. Check that every required file exists.
+2. Check that the dataset manifest matches the actual processed files.
+3. Compute SHA-256 checksums for final model/data/scripts.
+4. Remove credentials, tokens, private data and temporary files.
+5. Do not upload private or unclear-licence datasets to public hosting.
+6. Write a concise final report that distinguishes verified facts from assumptions.
+7. Create a single ZIP bundle if the sandbox supports it.
+8. Do not modify Alphex's kernel configs, bootloader, production code or default branch.
+9. Do not create a GitHub PR unless the user explicitly requested that action in this task.
+
+Create:
+
+- `06-final-report.md`;
+- `SHA256SUMS.txt`;
+- `AARI-RDP-01-bundle.zip` if practical.
+
+---
+
+# PART C — REQUIRED OUTPUT STRUCTURE
+
+Create this directory:
 
 ```text
-research/aari-5h/
-  01-repository-review.md
-  02-platform-matrix.csv
-  02-project-catalogue.jsonl
-  03-upstream-fix-catalogue.jsonl
-  04-dataset-catalogue.jsonl
-  04-dataset-summary.md
-  05-feature-schema.json
-  05-model-plan.md
-  06-training/
-    train_baseline.py
-    evaluate_model.py
-    synthetic_smoke_test.py
-    metrics.json
-    model_manifest.json
-    exported/
-  07-aari-workflows.md
-  08-final-report.md
+aari-rdp-01/
+  00-model-scope.md
+  01-dataset-catalogue.jsonl
+  01-dataset-catalogue.csv
+  01-source-notes.md
+  02-selected-dataset.md
+  02-download-manifest.json
+  02-data-sample-summary.json
+  03-feature-schema.json
+  03-preprocessing-report.md
+  03-preprocessing-report.json
+  03-training-data/
+  04-training-report.md
+  04-model-manifest.json
+  04-model-artifacts/
+  04-training-metrics.json
+  05-evaluation-report.md
+  05-evaluation-metrics.json
+  05-export-validation.md
+  05-footprint-report.md
+  06-final-report.md
   SHA256SUMS.txt
+  AARI-RDP-01-bundle.zip
 ```
 
-Files that do not apply must contain a short explanation rather than fabricated content. Do not commit changes to kernel or production source code during this assignment. Return the report and artifacts for human review on a separate branch or as a downloadable bundle.
-
-## 10. Acceptance criteria
-
-The mission passes only when:
-
-- Each catalogue record has a canonical URL and evidence status.
-- Dataset licence and data-handling status are explicit.
-- Issue/fix records link the original issue and accepted fix; tests are linked or marked UNKNOWN.
-- The model's dataset split prevents obvious machine/time leakage.
-- Metrics are computed on held-out data and are reproducible.
-- Synthetic data is clearly separated from real data.
-- A C-exported model (if any) is checked against host predictions.
-- Peak RSS, CPU usage, latency and artifact sizes are measured, not guessed.
-- AARI's model cannot bypass deterministic policy.
-- No kernel config, bootloader, privilege or production system change has been made.
-- All unrun checks are marked NOT TESTED.
-
-AARI runtime target to test later on the actual target OS:
-
-- AARI process peak RSS ≤ 20 MiB;
-- local AARI package/model/config/log/cache ≤ 200 MB;
-- average CPU ≤ 0.1 CPU over a stated window;
-- no GPU dependency.
-
-These are not claimed as met merely because the exported model is small.
-
-## 11. Final report template
-
-Start the final report with:
-
-1. **Completed:** list only tasks actually completed.
-2. **Partially completed:** list missing evidence and why.
-3. **Repository findings:** confirmed issues and priority.
-4. **Platform comparison:** recommended desktop, mobile and browser-runtime direction.
-5. **Project catalogue:** verified count and partial count.
-6. **Issue/fix catalogue:** verified count and partial count.
-7. **Dataset catalogue:** number of usable training/evaluation candidates and licence status.
-8. **Model:** task, model type, real or synthetic data, split method, metrics, C export and checksums.
-9. **Footprint:** actual model/binary size, peak RSS, CPU time and latency.
-10. **AARI workflows:** DSA/debugger/filter implementation notes.
-11. **Risks and open decisions:** facts that need owner approval.
-12. **Next engineering actions:** ranked, evidence-based tasks.
-
-End with exactly one status:
-
-- `RESEARCH COMPLETE — NO MODEL TRAINED`
-- `BASELINE TRAINED ON REAL DATA — NOT PRODUCTION READY`
-- `SYNTHETIC PIPELINE TESTED — NO REAL-WORLD MODEL CLAIM`
-- `PARTIAL — MORE VERIFIED DATA REQUIRED`
-- `BLOCKED — ACCESS / LICENCE / COMPUTE LIMITATION`
-
-Never use “production-ready” for a five-hour research result.
+If an artifact cannot be produced, create a short file explaining why and mark it `NOT_CREATED`. Do not leave an empty file that appears complete.
 
 ---
 
-## Mission principle
+# PART D — QUALITY RULES
 
-**AARI should make Alphex safer and more reliable, not more reckless.** The model predicts; DSA bounds work; the policy gate authorizes; tests provide evidence; rollback protects the system.
+Follow every rule:
+
+1. One mission only: AARI-RDP-01 resource-demand prediction.
+2. A dataset record must point to its original publisher or dataset host.
+3. Verify the actual dataset-specific licence. If unknown, do not train on it.
+4. Never fabricate dataset sizes, counts, labels, checksums or metrics.
+5. Keep real and synthetic data in different files and clearly label them.
+6. Never treat benchmark software, kernel source code or an issue tracker as a dataset.
+7. Never use future observations as model inputs.
+8. Split data to prevent host/time leakage.
+9. Compare the model against a simple baseline.
+10. Keep the model CPU-only and compact.
+11. The model only estimates CPU and memory demand. It does not make privileged system changes.
+12. DSA and the OS policy gate decide actual resource allocation.
+13. The 0.1 CPU figure is a minimum starting allocation. CPU use may scale up to the maximum host/device capacity permitted by policy.
+14. The AARI core memory target remains 20 MiB. Report actual measurements; do not infer it from the model size.
+15. No GPU.
+16. Do not download or execute unknown binaries or samples.
+17. Respect rate limits and download only the data needed for this model.
+18. If data access, licence or time blocks training, report the limitation honestly.
+19. Save progress after each phase so a timeout does not destroy the work.
+20. Do not claim production readiness. This is a first research baseline.
+
+---
+
+# PART E — FINAL REPORT FORMAT
+
+The first section of `06-final-report.md` must contain:
+
+## Mission result
+State whether one real AARI-RDP-01 model was trained, whether it was exported, and whether the package is complete.
+
+## Dataset discovery
+Give the exact count of candidates catalogued, verified, partial, selected and rejected. Distinguish actual datasets from tools, portals and papers.
+
+## Selected data
+Name the selected dataset(s), source URLs, versions, licences, measured file sizes and actual record counts. Include checksums if files were downloaded.
+
+## Data quality
+Explain the available CPU/memory fields, time granularity, missing values, dropped rows, host/task grouping and possible bias.
+
+## Model
+Explain the exact model type, inputs, output targets, training split, validation method, random seed and software versions.
+
+## Evaluation
+Show CPU and memory MAE/RMSE next to the simple baseline. Include test sample counts and limitations.
+
+## Export and footprint
+State whether C export worked, model/binary size, prediction latency, measured peak RSS, CPU usage, test environment and whether the 20 MiB target was actually tested.
+
+## Limitations
+List missing telemetry fields, licensing uncertainty, data bias, distribution shift and anything not tested.
+
+## Next step
+Recommend only the next action required to make AARI-RDP-01 more reliable.
+
+End with exactly ONE of these statuses:
+
+- `REAL DATA MODEL TRAINED — RESEARCH BASELINE ONLY`
+- `REAL DATA PREPARED — MODEL NOT TRAINED`
+- `DATA CATALOGUED — NO TRAINING DATA CLEARED`
+- `SYNTHETIC PIPELINE TESTED — NO REAL MODEL CLAIM`
+- `PARTIAL — TIME OR DATA ACCESS LIMITATION`
+- `BLOCKED — LICENCE OR SOURCE ACCESS ISSUE`
+
+Do not use any other completion status.
+
+---
+
+# Final instruction
+
+Do the one mission thoroughly. Do not try to finish unrelated Alphex tasks. The output must help the next engineer decide whether AARI can safely use a real, compact CPU/RAM demand predictor to plan DSA segments.
+
+**The model estimates resource demand. DSA divides the work. The host policy controls CPU access. The AARI core stays within its RAM budget. No GPU is used.**
