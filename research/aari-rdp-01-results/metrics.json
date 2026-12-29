@@ -1,0 +1,81 @@
+{
+  "model_id": "AARI-RDP-01",
+  "dataset_kind": "REAL_PUBLIC_TRACE",
+  "source_url": "https://commondatastorage.googleapis.com/clusterdata-2011-2/task_usage/part-00000-of-00500.csv.gz",
+  "source_documentation": "https://github.com/google/cluster-data/blob/master/ClusterData2011_2.md",
+  "license": "CC-BY-4.0",
+  "license_url": "https://creativecommons.org/licenses/by/4.0/",
+  "downloaded_source_bytes": 91723415,
+  "source_sha256": "841254d3bc4199c26c82890dcd6bc87fcfb1ff23d75be8e39f0337f0ed1c6e28",
+  "cpu_unit": "core-seconds per second",
+  "memory_unit": "canonical pages; retained unchanged, not converted to bytes",
+  "horizon": "next contiguous task_usage observation (typically 300 seconds)",
+  "data_counters": {
+    "raw_rows_seen": 323179,
+    "invalid_rows": 0,
+    "valid_rows": 323179,
+    "contiguous_pairs": 50000,
+    "samples_kept": 50000
+  },
+  "split_counts": {
+    "train": 35084,
+    "validation": 7427,
+    "test": 7489
+  },
+  "split_method": "SHA-256 of job/task/machine: 70/15/15 train/validation/test",
+  "test": {
+    "persistence_baseline": {
+      "cpu": {
+        "mae": 0.008394213724128722,
+        "rmse": 0.022056692970912953,
+        "n": 7489
+      },
+      "memory": {
+        "mae": 0.0012762702764053946,
+        "rmse": 0.00421426495114517,
+        "n": 7489
+      }
+    },
+    "decision_tree": {
+      "cpu": {
+        "mae": 0.011481655729521324,
+        "rmse": 0.018190570676840954,
+        "n": 7489
+      },
+      "memory": {
+        "mae": 0.0073359817636775085,
+        "rmse": 0.009640867779595339,
+        "n": 7489
+      }
+    }
+  },
+  "tree": {
+    "type": "multi-output DecisionTreeRegressor",
+    "max_depth": 4,
+    "min_samples_leaf": 20,
+    "random_state": 41,
+    "node_count": 29
+  },
+  "c_export": {
+    "status": "PASS",
+    "max_abs_difference": 0,
+    "header_bytes": 2698,
+    "smoke_binary_bytes": 16232
+  },
+  "measurements": {
+    "training_host_peak_rss_mib": 352.90625,
+    "standalone_c_smoke_under_128_mib_address_space": {
+      "maximum_rss_kib": 512,
+      "exit_status": 0
+    }
+  },
+  "interpretation": "Experimental model only. The tree improves CPU RMSE but loses to persistence on CPU MAE and both memory metrics. Persistence remains recommended fallback; the tree must not control DSA.",
+  "runtime_budget": {
+    "ram_max_mb": 128,
+    "rom_max_mb": 200,
+    "cpu": "maximum permitted by host/device policy",
+    "gpu": "none"
+  },
+  "caveat": "Research baseline only; May 2011 trace does not establish current Alphex workload generalization or complete AARI 128 MB RAM compliance.",
+  "workflow_run_url": "https://github.com/NepsenX/Alphex-OS/actions/runs/52428767972"
+}
