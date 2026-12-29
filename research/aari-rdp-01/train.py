@@ -112,7 +112,7 @@ static inline void aari_rdp01_predict(const double *x,double *cpu,double *mem){
     vec=", ".join(format(float(v),".17g") for v in x)
     cp=out/"aari_rdp01_smoke.c"
     cp.write_text('#include <stdio.h>\n#include "aari_rdp01_model.h"\nint main(void){\n'
-      f' double x[AARI_RDP01_FEATURES]={{{vec}}}; double c=0,m=0; aari_rdp01_predict(x,&c,&m); printf("%.17g,%.17g\\\\n",c,m); return 0; }}\n')
+      f' double x[AARI_RDP01_FEATURES]={{{vec}}}; double c=0,m=0; aari_rdp01_predict(x,&c,&m); printf("%.17g,%.17g\\n",c,m); return 0; }}\n')
     exe=out/"aari_rdp01_smoke"
     comp=subprocess.run(["gcc","-std=c11","-O2","-Wall","-Wextra","-Werror",str(cp),"-o",str(exe)],capture_output=True,text=True)
     if comp.returncode: raise RuntimeError("C export compilation failed: "+comp.stderr[-2000:])
