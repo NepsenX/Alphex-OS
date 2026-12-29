@@ -6,9 +6,9 @@
 
 # Alphex-OS
 
-### One adaptive core. Three execution environments.
+### One shared core. Two operating-system editions. Multiple deployment targets.
 
-**A Linux-based operating-system family with a shared intelligence layer for Desktop, Mobile integration and browser-hosted peer nodes.**
+**Alphex Desktop OS is visual. Alphex Server OS is headless. Both share the same portable system core and intelligence layer.**
 
 [![Stage](https://img.shields.io/badge/Stage-Architecture%20%2B%20Prototype-0F766E?style=for-the-badge)](ARCHITECTURE.md)
 [![Kernel](https://img.shields.io/badge/Kernel-Linux%20LTS%20candidate-2563EB?style=for-the-badge)](kernel/README.md)
@@ -18,83 +18,370 @@
 ---
 
 > [!IMPORTANT]
-> **Development status:** Alphex-OS is in architecture and early prototype development. This repository does not yet contain a bootable ISO, installer, complete root filesystem, Android port or production browser peer network. The diagrams describe the target design, not released functionality.
+> **Development status:** Alphex-OS is in architecture and early prototype development. This repository does not yet contain a bootable Desktop OS image, bootable native Server OS image, complete root filesystem, or working Service Worker/WASM Server Runtime. The target folder layout below is a planned architecture, not a claim that every listed file already exists.
 
-## What Alphex is building
+## 1. Product definition
 
-Alphex is designed around one portable intelligence and workload layer, adapted to the lifecycle and capabilities of each platform.
+Alphex has **exactly two OS editions**:
 
-| Target | Implementation | Role |
+| Edition | Operating style | Main purpose |
 |---|---|---|
-| **Alphex Desktop OS** | Native Linux kernel, minimal Linux user space and lightweight desktop | First bootable OS target; runs AARI, Oracus and native Co-Model |
-| **Alphex Mobile** | Initial Android integration using supported platform APIs; device-specific native ports later | Mobile interface and peer node with shared AARI/Co-Model contracts |
-| **Alphex Server OS** | Alphex Server OS runtime hosted inside the browser Service Worker (SW) | Runs its server-side OS logic within the SW execution environment. P2P is a separate networking capability; it does not create or define the Server OS. |
+| **Alphex Desktop OS** | Visual | A full desktop operating system with a graphical shell, windows, applications and user interaction. |
+| **Alphex Server OS** | Headless / invisible | A full native server operating system with background services, system management, networking and workload execution. |
 
-These are related targets, not one binary that can boot unchanged on a PC, every phone and inside a browser.
+Both editions use one shared Alphex core: AARI, DSA, security policy, task management, storage interfaces, networking contracts and common system services. The editions differ in their operating profile and presentation—not in being unrelated products.
 
-## Core architecture
+### Deployment targets
 
-- **Linux kernel:** hardware, memory, processes, scheduling, drivers and security boundaries for native Alphex OS builds.
-- **AARI (Alphex Adaptive Resource Intelligence):** the ML-led intelligence layer for resource prediction, dual DSA control, diagnostics coordination, defensive code filtering, health monitoring and rollback coordination.
-- **2DSA (Dual DSA):** two coordinated engines under AARI ML control: **DSA-1 — Data Science & Algorithms** analyses telemetry, discovers patterns, selects/evaluates models and produces resource estimates; **DSA-2 — Dynamic Segmentation Algorithm** uses those estimates to divide workloads into bounded segments, schedule them, checkpoint and recover.
-- **Co-Model:** model/data runtime integrated directly through native or browser-specific adapters. No Blackhole SW layer is required.
-- **Oracus:** user-facing agent/application managed by the platform.
-- **VCloud:** browser Service Worker-based workspace/runtime component. It is not a VPS, physical server or conventional virtual machine.
-- **P2P networking:** a separate optional communication layer between online Alphex instances. It may connect nodes that run Alphex Server OS, but the Server OS itself runs inside the SW and is not constructed or created by P2P.
+The two editions can be deployed in different ways. A deployment target does **not** create another OS edition.
 
-See **[ARCHITECTURE.md](ARCHITECTURE.md)** for platform diagrams, runtime boundaries, AARI, the two DSA engines, security model, resource budget and roadmap.
+| Deployment target | Edition used | Execution method |
+|---|---|---|
+| PC / laptop | Desktop OS | Native boot with Linux kernel and graphical desktop |
+| Physical server / server hardware | Server OS | Native boot with Linux kernel and headless user space |
+| PC browser | Server OS | Browser-hosted Server Runtime executed by the Service Worker |
+| Mobile browser (Android / iOS) | Server OS | The same browser-hosted Server Runtime executed by the Service Worker |
 
-For AARI's measured model/workload targets—including large model routing, a minimum 1 FPS benchmark gate, security and test-driven repair—see **[AARI-HIGH-END-ACCEPTANCE.md](AARI-HIGH-END-ACCEPTANCE.md)** and **[AARI-INTELLIGENCE-STACK.md](AARI-INTELLIGENCE-STACK.md)**.
+There is no separate Alphex Mobile OS edition. A mobile browser uses the Server OS browser runtime. A PC browser uses that same runtime.
 
-## AARI resource target
+> **Browser boundary:** The browser deployment reuses the portable Server OS core and compatible services through WebAssembly. A Service Worker cannot boot a conventional Linux kernel, access unrestricted hardware or behave like an always-on native server. The browser runtime is therefore a constrained deployment of the Server edition, not a claim that a full native kernel is running inside the browser.
 
-The strict budget applies to the **AARI core process**, not the whole operating system:
+## 2. Shared-core architecture
 
-| Resource | Target |
+~~~mermaid
+flowchart TB
+  CORE["ALPHEX SHARED CORE"]
+  CORE --> AARI["AARI intelligence and policy coordination"]
+  CORE --> DSA["2DSA workload analysis and segmentation"]
+  CORE --> SEC["Security, permissions and audit"]
+  CORE --> TASK["Task, health and recovery services"]
+  CORE --> STORAGE["Portable storage and data contracts"]
+  CORE --> NET["Portable networking contracts"]
+
+  AARI --> DESKTOP["DESKTOP OS PROFILE"]
+  DSA --> DESKTOP
+  SEC --> DESKTOP
+  TASK --> DESKTOP
+
+  AARI --> SERVER["SERVER OS PROFILE"]
+  DSA --> SERVER
+  SEC --> SERVER
+  TASK --> SERVER
+
+  DESKTOP --> NATIVE_D["Native Linux + graphical desktop"]
+  SERVER --> NATIVE_S["Native Linux + headless services"]
+  SERVER --> SW["Browser Service Worker + WASM runtime"]
+~~~
+
+- **AARI (Alphex Adaptive Resource Intelligence):** observes approved telemetry, estimates workload costs, coordinates diagnostics and recommends resource-aware actions.
+- **2DSA (Dual DSA):**
+  - **DSA-1 — Data Science & Algorithms:** validates telemetry, analyses patterns, selects/evaluates algorithms and produces resource estimates.
+  - **DSA-2 — Dynamic Segmentation Algorithm:** plans bounded workload segments, schedules them, verifies output, checkpoints and resumes safely.
+- **Security and policy:** deterministic OS policy remains authoritative. ML predictions cannot grant permissions or bypass approval.
+- **Common services:** task lifecycle, health monitoring, audit, storage and networking contracts are shared where the platform permits.
+- **Desktop profile:** enables the graphical shell and interactive applications.
+- **Server profile:** enables headless services and server management.
+
+## 3. Target repository folder and file layout
+
+> [!NOTE]
+> **Planned target structure:** The tree below describes where the complete architecture should live as it is implemented. Paths marked as planned may not exist in the current repository yet. Keep the two OS editions and their shared core; do not create a third Mobile OS.
+
+~~~text
+Alphex-OS/
+│
+├── README.md
+├── ARCHITECTURE.md
+├── CONTRIBUTING.md
+├── LICENSE
+│
+├── core/                              # SHARED CORE — both OS editions
+│   ├── include/alphex/
+│   │   ├── core.h
+│   │   ├── platform.h
+│   │   ├── task.h
+│   │   ├── storage.h
+│   │   └── telemetry.h
+│   │
+│   ├── src/
+│   │   ├── aari/
+│   │   │   ├── telemetry.c
+│   │   │   ├── resource_estimator.c
+│   │   │   ├── policy_coordinator.c
+│   │   │   └── health_monitor.c
+│   │   │
+│   │   ├── dsa/
+│   │   │   ├── dsa1_data_analysis.c
+│   │   │   ├── dsa2_segmentation.c
+│   │   │   ├── scheduler.c
+│   │   │   ├── checkpoint.c
+│   │   │   └── recovery.c
+│   │   │
+│   │   ├── security/
+│   │   │   ├── policy_gate.c
+│   │   │   ├── permission.c
+│   │   │   └── audit.c
+│   │   │
+│   │   ├── services/
+│   │   │   ├── task_manager.c
+│   │   │   ├── health.c
+│   │   │   └── update_manager.c
+│   │   │
+│   │   └── common/
+│   │       ├── config.c
+│   │       ├── logging.c
+│   │       └── errors.c
+│   │
+│   ├── contracts/
+│   │   ├── task.schema.json
+│   │   ├── telemetry.schema.json
+│   │   ├── storage.schema.json
+│   │   └── runtime.schema.json
+│   │
+│   └── tests/
+│       ├── test_aari/
+│       ├── test_dsa/
+│       └── test_security/
+│
+├── kernel/                            # Native OS kernel build
+│   ├── configs/
+│   │   ├── x86_64/
+│   │   └── arm64/
+│   ├── patches/
+│   ├── scripts/
+│   │   ├── fetch-kernel.sh
+│   │   ├── configure-kernel.sh
+│   │   └── build-kernel.sh
+│   └── README.md
+│
+├── boot/                              # Native boot process
+│   ├── uefi/
+│   ├── bootloader/
+│   ├── initramfs/
+│   └── recovery/
+│
+├── rootfs/                            # Native root filesystem profiles
+│   ├── common/
+│   │   ├── etc/
+│   │   ├── usr/
+│   │   └── var/
+│   ├── desktop/
+│   │   └── profile.conf
+│   └── server/
+│       └── profile.conf
+│
+├── desktop/                           # EDITION 1 — visual Desktop OS
+│   ├── shell/
+│   │   ├── launcher/
+│   │   ├── panel/
+│   │   └── desktop-session/
+│   ├── window-manager/
+│   ├── settings/
+│   ├── display/
+│   └── applications/
+│
+├── server/                            # EDITION 2 — invisible Server OS
+│   ├── profile/
+│   │   ├── server.target
+│   │   └── services.conf
+│   ├── init/
+│   ├── service-manager/
+│   ├── services/
+│   │   ├── system-monitor/
+│   │   ├── task-service/
+│   │   ├── storage-service/
+│   │   └── network-service/
+│   ├── administration/
+│   └── cli/
+│
+├── platform/
+│   ├── native-linux/                  # Native Desktop + Server adapters
+│   │   ├── process/
+│   │   ├── memory/
+│   │   ├── storage/
+│   │   ├── network/
+│   │   └── hardware/
+│   │
+│   └── browser-sw/                    # SERVER EDITION — browser deployment
+│       ├── register-sw.js             # Initial page registers the Service Worker
+│       ├── sw.js                      # Main Service Worker and execution host
+│       ├── runtime/
+│       │   ├── wasm-loader.js         # Loads the compiled shared Server runtime
+│       │   ├── host-bridge.js         # Maps core calls to allowed browser APIs
+│       │   ├── request-router.js     # Handles same-origin local requests
+│       │   └── lifecycle.js          # Install, activate and restart recovery
+│       ├── wasm/
+│       │   ├── alphex-server-core.wasm
+│       │   └── build-manifest.json
+│       ├── storage/
+│       │   ├── indexeddb.js
+│       │   ├── cache-storage.js
+│       │   └── checkpoint-store.js
+│       ├── offline/
+│       │   ├── precache-manifest.json
+│       │   └── integrity-manifest.json
+│       └── config/
+│           ├── browser-capabilities.json
+│           └── runtime-limits.json
+│
+├── build/
+│   ├── native/
+│   │   ├── build-desktop.sh
+│   │   └── build-server.sh
+│   ├── browser/
+│   │   ├── build-server-wasm.sh
+│   │   └── generate-precache-manifest.js
+│   └── toolchains/
+│
+├── packaging/
+│   ├── desktop/
+│   │   ├── image/
+│   │   └── installer/
+│   ├── server/
+│   │   ├── image/
+│   │   └── installer/
+│   └── browser/
+│       └── offline-bundle/
+│
+├── tests/
+│   ├── core/
+│   ├── native-desktop/
+│   ├── native-server/
+│   └── browser-sw/
+│       ├── install.test.js
+│       ├── offline-boot.test.js
+│       ├── restart-recovery.test.js
+│       ├── storage.test.js
+│       └── mobile-browser-compat.test.js
+│
+├── research/
+│   └── aari-intelligence/
+│
+├── docs/
+│   ├── architecture/
+│   ├── desktop-os/
+│   ├── server-os/
+│   ├── browser-runtime/
+│   ├── build-and-install/
+│   ├── security/
+│   └── hardware-support/
+│
+└── .github/
+    └── workflows/
+        ├── ci.yml
+        ├── native-build.yml
+        └── browser-sw-tests.yml
+~~~
+
+### Folder responsibilities
+
+| Folder | Responsibility |
+|---|---|
+| **core/** | Platform-independent OS logic shared by Desktop and Server |
+| **kernel/** | Linux kernel source configuration and native kernel build scripts |
+| **boot/** | Bootloader, initramfs and recovery configuration |
+| **rootfs/** | Common files plus Desktop and Server root filesystem profiles |
+| **desktop/** | Visual desktop shell and user-facing system components |
+| **server/** | Headless profile, service manager and background system services |
+| **platform/native-linux/** | Hardware, process, memory, disk and network adapters for native Linux |
+| **platform/browser-sw/** | Browser deployment of the Server Edition using only the Service Worker as its execution host |
+| **build/** | Reproducible native and WebAssembly build entry points |
+| **packaging/** | Desktop image, Server image and browser offline bundle |
+| **tests/** | Shared-core, native OS and browser-runtime tests |
+| **research/** | Experimental datasets, training scripts and model evaluations |
+| **docs/** | Detailed engineering specifications |
+
+### Browser Service Worker rules
+
+The planned Browser Runtime deliberately does **not** include a Dedicated Worker or Docker Engine.
+
+- **register-sw.js** is a small bootstrap script used by the initial page to register the Service Worker. It is not a third OS or a separate native app.
+- **sw.js** is the Service Worker entry point.
+- **wasm-loader.js** loads the compiled WebAssembly module. The **.wasm** file is a runtime binary, not a user-installed application.
+- The Service Worker itself hosts the compatible WASM runtime; no Dedicated Worker is part of this design.
+- IndexedDB and Cache Storage preserve state and offline assets. Every task must tolerate Service Worker termination and restart.
+- Mobile and PC browsers use the same browser deployment, subject to each browser's API, storage and execution limits.
+- This runtime cannot boot the native Linux kernel, bind arbitrary TCP/UDP ports or guarantee 24/7 background execution. It must not be advertised as equivalent to an unrestricted physical server.
+
+## 4. What currently exists in this repository
+
+The following paths were present in the inspected repository tree when this README was updated. They are existing prototypes and documents—not a complete OS implementation.
+
+| Existing path | Current purpose |
+|---|---|
+| **kernel/configs/** | Candidate Linux kernel configuration fragments |
+| **kernel/scripts/build-alphex-kernel.sh** | Early kernel build blueprint; not a complete image builder |
+| **kernel/README.md** | Kernel direction and configuration notes |
+| **engine/alphex_ml_governor.c** | Small C resource-pressure demonstration |
+| **engine/alphex_stream.c** | C disk-backed tiled-streaming demonstration |
+| **engine/alphex_stream.py** | Python reference demonstration |
+| **research/aari-intelligence/** | AARI research scripts, model pipeline, policy and tests |
+| **research/aari-rdp-01-results/** | Previous resource-prediction experiment results |
+| **.github/workflows/** | CI and AARI research workflows |
+| **AARI-INTELLIGENCE-STACK.md** | AARI system-intelligence specification |
+| **AARI-HIGH-END-ACCEPTANCE.md** | High-end workload acceptance requirements |
+| **ENGINE-AUDIT.md** | Initial source review and engineering priorities |
+
+The planned **core/**, **desktop/**, **server/**, **platform/**, **boot/**, **rootfs/**, **build/**, **packaging/** and expanded **tests/** structure has **not** been implemented yet. Add these directories as their components are actually built; do not create empty folders just to make the tree look complete.
+
+## 5. Native OS and Browser Runtime boundaries
+
+### Native Desktop OS
+
+The native Desktop edition boots a Linux kernel, starts the common system services and enables the visual desktop profile. It uses the hardware drivers, memory manager, process scheduler and storage stack available to its supported hardware.
+
+### Native Server OS
+
+The native Server edition boots a Linux kernel and the same common core, but starts the headless server profile instead of the desktop shell. It is intended for supported server hardware and can use resources allowed by the machine and its OS policy.
+
+### Browser-hosted Server Runtime
+
+On mobile and PC browsers, the Server edition uses its portable, browser-compatible core compiled to WebAssembly and executed directly by the Service Worker.
+
+A Service Worker is event-driven and may be terminated when idle. Therefore:
+
+- Persist important state in IndexedDB or Cache Storage.
+- Keep event work bounded and use lifecycle-safe recovery.
+- Check browser storage quotas and request persistent storage where supported.
+- Prepare the offline bundle before the device goes offline.
+- Do not assume a task continues running after the browser closes.
+- Do not claim native-kernel, unrestricted hardware or 24/7 server capabilities in a browser.
+
+The browser target shares the Server edition's logic and contracts, but browser-specific adapters are necessary because a Service Worker is not a Linux process.
+
+## 6. AARI resource target
+
+The strict budget applies to the **AARI core process**, not to the entire operating system.
+
+| Resource | AARI target |
 |---|---:|
-| AARI peak resident memory | 128 MB maximum |
-| AARI local package/state | 200 MB |
-| CPU allocation | May use the maximum CPU capacity permitted by the host/device; no fixed 0.1-CPU ceiling or GPU |
+| Peak resident memory | 128 MB maximum |
+| Local package/state | 200 MB |
+| CPU allocation | Up to the maximum capacity permitted by host/device policy |
 | GPU | None |
 
-A Linux kernel, complete desktop, Android framework or full browser cannot fit inside 128 MB. CPU use may scale up to the maximum available CPU capacity permitted by host/device policy. There is no fixed 0.1-CPU ceiling. No GPU is used. Helper tools such as compilers and test runners have separately measured budgets. All resource claims must be measured.
+A Linux kernel, desktop, complete browser or entire Server OS cannot fit within the AARI process budget. Native OS and browser runtime have their own separate resource constraints. All performance claims must be measured on target hardware and target browsers.
 
-## Repository map
+## 7. Development roadmap
 
-| Path | Purpose |
-|---|---|
-| `kernel/configs/` | Modular candidate Linux kernel configuration fragments |
-| `kernel/scripts/build-alphex-kernel.sh` | Early kernel build blueprint; not yet a complete image builder |
-| `engine/alphex_ml_governor.c` | Tiny C resource-pressure model demonstration |
-| `engine/alphex_stream.c` | C disk-backed tiled-streaming demonstration |
-| `engine/alphex_stream.py` | Python reference demonstration |
-| `AARI-5H-AGENT-BRIEF.md` | One five-hour Arena Agent mission: build a verified AARI resource-telemetry dataset and train/evaluate one compact predictor |
-| `ENGINE-AUDIT.md` | Initial source review, gaps and engineering priorities |
+1. **Architecture lock:** finalize the shared-core contracts, x86_64 baseline and two edition profiles.
+2. **Native Desktop foundation:** boot a minimal x86_64 Linux image and start the visual desktop shell.
+3. **Native Server foundation:** build the same core with the headless Server profile and verify service startup and recovery.
+4. **AARI integration:** connect telemetry, DSA-1, DSA-2, policy gate, audit and checkpointing.
+5. **Browser Server Runtime:** compile the portable Server core to WebAssembly; execute it directly inside **sw.js**; implement offline preparation, IndexedDB persistence and restart recovery.
+6. **Mobile + PC browser validation:** test the same Service Worker runtime on supported Android, iOS and desktop browsers.
+7. **Hardening and release:** signed native images, update process, browser integrity checks, recovery and supported-device/browser matrix.
 
-## Kernel direction
+## 8. Engineering rules
 
-Alphex will use an upstream Linux Longterm Support baseline selected against the supported hardware matrix. Configuration fragments must be validated against the exact pinned kernel revision and measured on target devices. No experimental patch is accepted solely because it looks faster in another distribution.
-
-- [Kernel configuration blueprint](kernel/README.md)
-- [Linux kernel releases](https://www.kernel.org/category/releases.html)
-- [Linux kernel documentation](https://docs.kernel.org/)
-
-## Development roadmap
-
-1. **Architecture lock:** choose the first desktop hardware target, kernel revision and rootfs strategy.
-2. **Native prototype:** build a reproducible bootable x86_64 image with a minimal user space.
-3. **AARI core:** telemetry, safe policy gate, DSA, audit log and measured resource limits.
-4. **Co-Model + Oracus:** native integration and bounded workload management.
-5. **Repair sandbox:** diagnosis, minimal patch, tests, approval and rollback.
-6. **Browser peer runtime:** Service Worker lifecycle, restart-safe browser state and P2P connection bootstrap.
-7. **Mobile integration:** Android application/node using the stable portable contracts.
-8. **Hardening and release:** signed images, security updates, recovery path and supported-device matrix.
-
-## Contributing
-
-Architecture proposals, hardware reports, kernel configuration evidence, reproducible benchmarks and verified upstream bug-fix references are welcome.
-
-Before proposing a kernel or system patch, include its upstream source, affected versions, licence, compatibility evidence, tests and rollback plan. Do not copy or automatically apply an upstream patch without checking its licence and validating it against the selected Alphex baseline.
+- Maintain exactly two OS editions: Desktop (visual) and Server (headless).
+- Keep the shared core portable; isolate hardware and browser APIs behind platform adapters.
+- Do not treat mobile browsers as a separate OS edition.
+- Do not add a cloud backend as a requirement for the offline Browser Runtime.
+- Do not put Docker inside the Service Worker.
+- Do not add a Dedicated Worker to the SW-only execution design.
+- Do not claim the browser runtime can boot a native Linux kernel or remain alive 24/7.
+- AARI predicts and coordinates; DSA plans bounded work; deterministic OS policy enforces permissions; tests verify; recovery protects state.
 
 ## Maintainer
 
@@ -102,4 +389,4 @@ Created and maintained by [@NepsenX](https://github.com/NepsenX).
 
 ---
 
-**Built for longevity. Engineered for constrained devices. Designed to work across platforms.**
+**Two editions. One shared core. Desktop is visual. Server is headless—native or browser-hosted within browser limits.**
