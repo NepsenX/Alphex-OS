@@ -11,6 +11,7 @@ on:
       - "ARCHITECTURE.md"
       - "AARI-5H-AGENT-BRIEF.md"
       - "AARI-INTELLIGENCE-STACK.md"
+      - "AARI-HIGH-END-ACCEPTANCE.md"
   workflow_dispatch:
 
 permissions:
