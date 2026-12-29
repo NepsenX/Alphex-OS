@@ -14,7 +14,9 @@ The shared layer contains:
 
 - **AARI** — Alphex Adaptive Resource Intelligence: resource governor, workload planner, diagnostics coordinator, security-policy assistant and health monitor.
 - **Co-Model** — the local/distributed model and data-processing runtime. It integrates directly with the native OS on supported devices and through a browser-compatible adapter in the web runtime.
-- **DSA** — Dynamic Segmentation Algorithm: breaks work into bounded, checkpointed units that fit the available resource budget.
+- **2DSA (Dual DSA)** — two distinct but coordinated engines controlled by AARI's ML intelligence:
+  - **DSA-1 — Data Science & Algorithms:** prepares and validates telemetry, performs statistical analysis and feature engineering, discovers workload patterns, chooses and evaluates compact algorithms/models, and produces evidence-backed resource estimates.
+  - **DSA-2 — Dynamic Segmentation Algorithm:** consumes DSA-1/AARI predictions to partition workloads into bounded segments, order and schedule those segments, enforce memory-aware chunk limits, checkpoint verified results and resume safely.
 - **Oracus integration** — the user-facing agent/application layer. Oracus is a workload managed by the platform; it is not the Linux kernel.
 - **Portable contracts** — versioned telemetry, task, storage, model and policy interfaces implemented by platform adapters.
 
