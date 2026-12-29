@@ -55,7 +55,7 @@ The repository has seven fragments, but no pinned Linux commit/tag or CI job tha
 
 File: `kernel/scripts/build-alphex-kernel.sh`
 
-The script builds with `-j$(nproc)`. That can use all host cores and is not aligned with a 0.1-CPU target runtime requirement. Kernel compilation belongs on a development/CI host, not inside AARI's constrained runtime.
+The script builds with `-j$(nproc)`, which may use all cores on the build host. Kernel compilation belongs on a development/CI host, not inside AARI's resident runtime. The 0.1 CPU figure is AARI's minimum starting allocation, not its maximum; AARI may scale up to the host's permitted CPU capacity.
 
 **Required fix:** add an explicit `--jobs N` argument with a conservative default, validate it, log host/compiler/source versions and keep the AARI runtime budget separate from build-host resources.
 
@@ -77,11 +77,11 @@ The build script is a reference blueprint. It does not yet define signed release
 ## 4. Architecture gaps
 
 1. The README is desktop-focused and does not describe Mobile or the browser-hosted peer runtime.
-2. The Service Worker concept must not be described as an always-on Linux server. Browser Service Workers are event-driven and may be terminated while idle.
+2. Alphex Server OS is intended to run inside the browser Service Worker. It is not created by P2P. The SW is event-driven and may be terminated while idle, so the runtime needs persistent state and restart recovery.
 3. VCloud is a browser runtime/workspace component, not a physical server, VPS or conventional virtual machine.
 4. Remove the proposed Blackhole SW layer; Co-Model should integrate through native and browser adapters.
-5. A browser P2P network needs peer rendezvous/signaling and ICE configuration. “No central application backend” does not remove the connection-bootstrap problem.
-6. The 20 MiB / 200 MB / 0.1-CPU / no-GPU limits can apply to AARI's core process, not the whole Linux/Android OS or full browser.
+5. P2P is a separate optional networking feature, not the mechanism that creates Alphex Server OS. If P2P/WebRTC is used, peer rendezvous/signaling and ICE configuration still need a design.
+6. The 20 MiB / 200 MB / no-GPU limits apply to AARI's core process/package. CPU allocation starts at a minimum of 0.1 CPU and may scale up to the maximum CPU capacity permitted by the host/device; 0.1 CPU is not a maximum cap. These limits do not apply to the whole Linux/Android OS or full browser.
 7. Code repair requires isolated execution, tests, approvals for high-impact changes and a working rollback path.
 
 ## 5. Proposed order of engineering work
