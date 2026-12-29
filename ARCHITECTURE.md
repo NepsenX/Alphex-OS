@@ -179,7 +179,7 @@ flowchart TD
 - Never test untrusted patches against the live OS.
 - Do not modify the running kernel, bootloader or security boundary automatically.
 - A test pass is evidence, not proof that no regression exists.
-- AARI's tiny resident process may orchestrate repair. Compilers, language servers, test runners and code-generation models are separate helper workloads and need their own resource limits. They cannot be assumed to fit inside AARI's 20 MiB budget.
+- AARI's tiny resident process may orchestrate repair. Compilers, language servers, test runners and code-generation models are separate helper workloads and need their own resource limits. They cannot be assumed to fit inside AARI's 128 MB budget.
 
 ## 6. Security and code filter
 
@@ -216,7 +216,7 @@ Requirements:
 - Parallelize only when dependency analysis and the active platform budget permit it.
 - Let ML estimate cost; deterministic limits enforce the actual budget.
 
-## 8. Runtime budget — what 20 MB means
+## 8. Runtime budget — 128 MB RAM, 200 MB local storage, maximum available CPU
 
 The requested limits are realistic only as a **per-process AARI-core budget**, not as the budget for the whole operating system.
 
@@ -229,7 +229,7 @@ The requested limits are realistic only as a **per-process AARI-core budget**, n
 
 Important:
 
-- A Linux kernel, init system, device drivers, desktop, Android framework or full browser cannot fit inside 20 MiB. The full OS has a separate device-level hardware budget.
+- A Linux kernel, init system, device drivers, desktop, Android framework or full browser cannot fit inside 128 MB. The full OS has a separate device-level hardware budget.
 - CPU may scale up to the maximum CPU capacity permitted by the host/device policy. There is no fixed 0.1-CPU ceiling; no GPU is required.
 - Child tools such as compilers and tests are separate workloads. DSA must start them sequentially and apply explicit per-tool limits.
 - Measure AARI with cgroup v2 `memory.peak`, `cpu.stat`, elapsed time and process-level RSS. The hard cap is 128 MB. Report CPU allocation/usage, workload and test duration.
@@ -278,7 +278,7 @@ Useful upstream references:
 
 ## 11. Recommended model strategy
 
-Do not try to fit a general-purpose language model into 20 MiB.
+Do not try to fit a general-purpose language model into 128 MB.
 
 First models should be narrow and measurable:
 
@@ -298,7 +298,7 @@ Complex code repair should use compilers, static analyzers, tests, safe template
 |---|---|---|
 | 0. Architecture lock | This document, hardware matrix, threat model, budget definitions | All platform boundaries and limits approved |
 | 1. Native desktop prototype | Bootable x86_64 minimal Linux image, Oracus launch, AARI service | Reproducible boot and measured idle/load profile |
-| 2. AARI core | Telemetry, policy gate, DSA, audit log, safe mode | Unit tests and 20 MiB/0.1-CPU target demonstrated |
+| 2. AARI core | Telemetry, policy gate, DSA, audit log, safe mode | Unit tests and 128 MB/maximum-host-CPU target demonstrated |
 | 3. Co-Model integration | Native adapter + versioned model manifest | Deterministic compatibility and resource tests |
 | 4. Repair sandbox | Reproduce, patch, test, review and rollback | No direct live-system patching; rollback tests pass |
 | 5. Browser peer runtime | Service Worker + WebAssembly/Web Worker + restart-safe storage | Survives SW restart; online P2P tests and clear quota behavior |
