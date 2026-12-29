@@ -170,6 +170,17 @@ def build_examples(records: list[dict]) -> tuple[list[str], np.ndarray, np.ndarr
 
     unique_repos = {item[4] for item in accepted if item[4]}
     unique_ids = {item[5] for item in accepted if item[5]}
+    if not accepted:
+        stats = dict(counters)
+        stats["skipped_license_reasons"] = dict(skipped_license)
+        stats["candidate_examples"] = 0
+        stats["source_repair_pairs"] = 0
+        stats["unique_source_repositories"] = 0
+        stats["unique_source_ids"] = 0
+        stats["group_split_field"] = "none"
+        stats["group_split_note"] = "no rows passed licence and required-field filters"
+        stats["unique_group_keys_used"] = 0
+        return [], np.asarray([], dtype=np.int32), np.asarray([], dtype=str), stats
     if len(unique_repos) >= 20:
         group_field = "source_repo"
         leakage_note = "group split by source repository"
