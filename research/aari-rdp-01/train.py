@@ -157,7 +157,13 @@ def main():
     np.savetxt(a.output_dir/"prepared_sample.csv",np.column_stack([x[:n],y[:n]]),delimiter=",",
         header=",".join(FEATURES+TARGETS),comments="",fmt="%.10g")
     try:
-        digest=hashlib.sha256(a.input.read_bytes()).hexdigest() if a.input else None
+        digest=None
+        if a.input:
+            hasher=hashlib.sha256()
+            with a.input.open("rb") as src:
+                for chunk in iter(lambda: src.read(1024*1024), b""):
+                    hasher.update(chunk)
+            digest=hasher.hexdigest()
         source_bytes=a.input.stat().st_size if a.input else None
     except OSError: digest,source_bytes=None,None
     rss=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
