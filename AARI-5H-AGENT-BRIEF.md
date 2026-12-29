@@ -15,9 +15,9 @@ You are a small language model, so do not rely on vague instructions or assume t
 
 ## The only task you are assigned
 
-Build the first compact **AARI Resource Demand Predictor**.
+Build the first compact **AARI Resource Demand Predictor (AARI-RDP-01)** for the **2DSA (Dual DSA)** architecture.
 
-The predictor will help AARI and its Dynamic Segmentation Algorithm (DSA) estimate how much CPU and RAM a workload or job segment is likely to need. AARI will use these estimates to plan small segments, choose a safe execution order, checkpoint completed work and decide whether to use more of the CPU capacity available on the device.
+The predictor will serve both DSA engines. **DSA-1 — Data Science & Algorithms** owns telemetry preparation, statistical analysis, feature engineering, algorithm/model selection and evaluation. **DSA-2 — Dynamic Segmentation Algorithm** consumes AARI's ML resource estimates to split a workload into bounded segments, plan their order, checkpoint results and resume safely. AARI ML coordinates both: it learns/predicts demand, guides DSA-1 analysis and supplies estimates to DSA-2. The OS policy gate—not ML—enforces actual permissions and resource ceilings.
 
 Your one deliverable is a reproducible research-and-model package that answers:
 
