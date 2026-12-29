@@ -107,7 +107,7 @@ static inline void aari_rdp01_predict(const double *x,double *cpu,double *mem){
 }
 #endif
 """%(len(FEATURES),t.node_count,arr(t.children_left),arr(t.children_right),arr(t.feature),
-     flt(t.threshold),flt(t.value[:,0,0]),flt(t.value[:,0,1]))
+     flt(t.threshold),flt(t.value[:,0,0]),flt(t.value[:,1,0]))
     hp=out/"aari_rdp01_model.h"; hp.write_text(header)
     vec=", ".join(format(float(v),".17g") for v in x)
     cp=out/"aari_rdp01_smoke.c"
