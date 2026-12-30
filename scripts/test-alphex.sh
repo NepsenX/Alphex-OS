@@ -3,7 +3,7 @@
 # This does NOT boot or validate the independent Alphex kernel.
 set -Eeuo pipefail
 
-ROOT_DIR="$(cd "$(dirname "\${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 INSTALL_DEPS=0
 RUN_DOCKER=0
 
@@ -40,8 +40,8 @@ install_deps() {
     command -v sudo >/dev/null 2>&1 || fail "Run as root or install sudo to use --install-deps."
     APT=(sudo apt-get)
   fi
-  "\${APT[@]}" update
-  "\${APT[@]}" install -y --no-install-recommends \
+  "${APT[@]}" update
+  "${APT[@]}" install -y --no-install-recommends \
     build-essential pkg-config libsdl2-dev libsdl2-ttf-dev \
     fonts-dejavu-core python3 python3-venv python3-pip curl ca-certificates
 }
@@ -65,7 +65,7 @@ if sys.version_info < (3, 10):
 print(f"Python: {sys.version.split()[0]}")
 PY
 
-TMP_DIR="$(mktemp -d "\${TMPDIR:-/tmp}/alphex-test.XXXXXX")"
+TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/alphex-test.XXXXXX")"
 DOCKER_NAME="alphex-novnc-test-$$"
 DOCKER_STARTED=0
 cleanup() {
@@ -101,7 +101,7 @@ if (( RUN_DOCKER )); then
   docker info >/dev/null 2>&1 || fail "Docker daemon is unavailable to this environment."
   command -v curl >/dev/null 2>&1 || fail "curl is required for the noVNC endpoint check."
   IMAGE="alphex-desktop:test"
-  PORT="\${ALPHEX_NOVNC_PORT:-6080}"
+  PORT="${ALPHEX_NOVNC_PORT:-6080}"
   [[ "$PORT" =~ ^[0-9]+$ ]] && (( PORT >= 1 && PORT <= 65535 )) || fail "ALPHEX_NOVNC_PORT must be a TCP port number."
   VNC_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')"
 
@@ -114,20 +114,20 @@ if (( RUN_DOCKER )); then
   echo "== Start and probe noVNC endpoint =="
   docker run -d --name "$DOCKER_NAME" \
     --memory=512m --memory-swap=512m \
-    -p "127.0.0.1:\${PORT}:6080" \
-    -e "VNC_PASSWORD=\${VNC_PASSWORD}" \
+    -p "127.0.0.1:${PORT}:6080" \
+    -e "VNC_PASSWORD=${VNC_PASSWORD}" \
     "$IMAGE" --novnc >/dev/null
   DOCKER_STARTED=1
   READY=0
   for attempt in $(seq 1 30); do
-    if curl --fail --silent "http://127.0.0.1:\${PORT}/vnc.html" >/dev/null; then
+    if curl --fail --silent "http://127.0.0.1:${PORT}/vnc.html" >/dev/null; then
       READY=1
       break
     fi
     sleep 1
   done
-  (( READY == 1 )) || fail "noVNC did not become ready at http://127.0.0.1:\${PORT}/vnc.html"
-  curl --fail --silent "http://127.0.0.1:\${PORT}/vnc.html" >/dev/null
+  (( READY == 1 )) || fail "noVNC did not become ready at http://127.0.0.1:${PORT}/vnc.html"
+  curl --fail --silent "http://127.0.0.1:${PORT}/vnc.html" >/dev/null
 
   echo "== Enforce Docker image size target (200 MiB) =="
   IMAGE_BYTES="$(docker image inspect "$IMAGE" --format='{{.Size}}')"
