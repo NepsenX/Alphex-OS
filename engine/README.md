@@ -1,32 +1,10 @@
-# Alphex Engine & Tiny Resource Governor
+# Alphex execution and intelligence engines
 
-Small C/Python demonstrations for Alphex resource-management research. These are prototypes, not production AARI or a general-purpose AI runtime.
+The `engine/` directory contains user-space research and runtime contracts, not the privileged kernel.
 
-## Components
+- `alphex_ml_governor.c` is a synthetic smoke-test demonstration, not a trained kernel controller.
+- `alphex_stream.c` and `alphex_stream.py` are bounded streaming demonstrations.
+- `co_model_scene.c` generates deterministic display geometry for the 2D preview; it is not UPUP or a hardware sensor.
+- `upup/` defines the versioned Co-Model / UPUP observation and advisory-hint contract.
 
-| File | Purpose | Status |
-|---|---|---|
-| engine/alphex_stream.c | Bounded synthetic matrix-file generation and tiled disk streaming | Demonstration with validated arguments and file-size limits |
-| engine/alphex_stream.py | Python reference implementation of the streaming idea | Demonstration with parameter and short-read validation |
-| engine/alphex_ml_governor.c | Tiny logistic-style resource-risk experiment | Synthetic smoke test only; not trained on real device telemetry |
-
-## Build and run
-
-    gcc -O2 -Wall -Wextra -Werror engine/alphex_stream.c -o /tmp/alphex_stream
-    /tmp/alphex_stream 256 16 16
-
-    gcc -O2 -Wall -Wextra -Werror engine/alphex_ml_governor.c -lm -o /tmp/alphex_ml_governor
-    /tmp/alphex_ml_governor
-
-    python3 engine/alphex_stream.py --dim 128 --layers 8 --tile-rows 16
-
-Invalid zero, malformed or over-limit dimensions should exit with an error instead of entering an unbounded loop or allocation.
-
-## Important limits
-
-- The generated matrix is synthetic. It is not a useful language model.
-- The governor's small synthetic sample set only smoke-tests the update and inference path. It is not a valid real-world training/evaluation dataset.
-- The governor prints recommendations only. It does not suspend tasks, reclaim memory or modify the OS.
-- A production AARI model must be trained offline on suitable, licensed and labelled data, validated on held-out devices/time periods, exported as a versioned inference artifact and measured on target hardware.
-- A small AARI process can orchestrate compilers and test tools, but those helper processes have separate budgets.
-- Demonstration RSS output is an observation, not proof that an arbitrary workload meets the 20 MiB AARI target.
+UPUP must run as a non-privileged observation/orchestration service. The kernel revalidates every hint. ML never grants permissions, writes processor control registers, changes firmware or bypasses quotas. See `docs/UPUP-CO-MODEL.md` and `research/upup-1b/`.

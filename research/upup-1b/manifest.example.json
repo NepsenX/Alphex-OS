@@ -1,0 +1,25 @@
+{
+  "manifest_version": 1,
+  "dataset_id": "REPLACE_WITH_APPROVED_IMMUTABLE_DATASET_ID",
+  "source_url": "https://REPLACE_WITH_SOURCE",
+  "source_revision": "REPLACE_WITH_VERSION_OR_COMMIT",
+  "target_name": "cpu_utilization_next_window_ppm",
+  "grouping_key": "device_or_cluster_id",
+  "data_license": "UNVERIFIED",
+  "license_review_status": "pending",
+  "training_use_allowed": false,
+  "privacy_review_status": "pending",
+  "source_manifest_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "split_audit_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "license_evidence_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "privacy_evidence_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "deduplication": {
+    "status": "pending",
+    "key_fields": ["device_or_cluster_id", "event_timestamp", "workload_id"],
+    "report_sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "counts": { "unique_valid_total": 0, "train": 0, "validation": 0, "test": 0 },
+  "target_counts": { "cpu_utilization_next_window_ppm": 0 },
+  "temporal_holdout": false,
+  "shards": []
+}

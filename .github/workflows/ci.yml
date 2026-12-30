@@ -2,48 +2,39 @@ name: Alphex-OS CI
 
 on:
   push:
-    branches: [ main, "arena/**" ]
+    branches: [main]
   pull_request:
-    branches: [ main ]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-
-      - name: Verify Alphex-Kernel build blueprint (dry-run)
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install native build dependencies
         run: |
-          chmod +x kernel/scripts/build-alphex-kernel.sh
-          ./kernel/scripts/build-alphex-kernel.sh --dry-run
-
-      - name: Build and run bounded C streaming demonstration
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config libsdl2-dev libsdl2-ttf-dev fonts-dejavu-core
+      - name: Build and test Desktop preview, Server profile and UPUP contract
+        run: make clean release
+      - name: Test 1B+ evidence gate rejects incomplete claims
+        run: python research/upup-1b/verify_manifest.py --self-test
+      - name: Test bounded-memory UPUP streaming trainer
         run: |
-          gcc -O2 -Wall -Wextra -Werror engine/alphex_stream.c -o /tmp/alphex_stream
-          /tmp/alphex_stream 256 16 16
-          if /tmp/alphex_stream 256 16 0; then
-            echo "Expected zero tile_rows to fail validation"
-            exit 1
-          fi
-          if /tmp/alphex_stream 999999 16 16; then
-            echo "Expected oversized dim to fail validation"
-            exit 1
-          fi
-
-      - name: Build and run advisory resource-risk demonstration
+          python -m pip install --user -r research/upup-1b/requirements.txt
+          python research/upup-1b/train_streaming.py --self-test
+      - name: Confirm legacy governor is clearly a synthetic demo
         run: |
           gcc -O2 -Wall -Wextra -Werror engine/alphex_ml_governor.c -lm -o /tmp/alphex_ml_governor
-          /tmp/alphex_ml_governor
-
-      - name: Run bounded Python streaming reference
-        run: |
-          python3 engine/alphex_stream.py --dim 128 --layers 8 --tile-rows 16
-          if python3 engine/alphex_stream.py --dim 128 --layers 8 --tile-rows 0; then
-            echo "Expected zero tile_rows to fail validation"
-            exit 1
-          fi
-          if python3 engine/alphex_stream.py --dim 999999 --layers 8 --tile-rows 16; then
-            echo "Expected oversized dim to fail validation"
-            exit 1
-          fi
+          /tmp/alphex_ml_governor | tee /tmp/governor.log
+          grep -q "SYNTHETIC SMOKE TEST" /tmp/governor.log

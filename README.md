@@ -1,116 +1,64 @@
-<div align="center">
-
-<img src="assets/banner.png" alt="Alphex-OS" width="100%" />
-
-<img src="https://content.nepsenx.us.ci/public/alphex-os-logo.png" alt="Alphex-OS Logo" width="112" />
-
 # Alphex OS
 
-### An independent operating system. Two editions. Human-first intelligence.
+**An independent, ASI-native operating system. Two editions. One kernel.**
 
-**Desktop is visual. Server is headless. Both use the independently designed Alphex Kernel.**
+Alphex is designed as the compute, memory, communication, orchestration and execution foundation for advanced autonomous intelligence. It is not a conventional consumer operating system with an AI assistant added later. ASI is the long-term engineering target, not a capability currently delivered by this repository.
 
-[![Kernel](https://img.shields.io/badge/Kernel-Alphex%20Kernel-2563EB?style=for-the-badge)](kernel/README.md)
-[![Editions](https://img.shields.io/badge/OS%20Editions-Desktop%20%2B%20Server-0F766E?style=for-the-badge)](ARCHITECTURE.md)
-[![Stage](https://img.shields.io/badge/Stage-Independent%20Kernel%20Bring--up-8B5CF6?style=for-the-badge)](docs/NATIVE-OS-ROADMAP.md)
+## Editions
 
-</div>
-
----
-
-> [!IMPORTANT]
-> **Development status:** Alphex is an independent-OS project. The current repository contains an SDL2 desktop-shell prototype, a headless profile smoke-test and the initial independent-kernel architecture. The independent kernel is not bootable yet. Do not treat the existing Docker/noVNC preview as a booted OS and do not install any experimental artifact on a machine containing important data.
-
-## What Alphex is
-
-Alphex is not intended to be a Debian/Ubuntu distribution or a Linux-kernel rebrand. Its goal is an independent operating system with its own kernel, boot flow, native system ABI, service model, application packaging and two distinct user experiences.
-
-Linux source is a potential source of carefully selected reusable code, and Linux user-space compatibility is a target. The product kernel is not an upstream Linux kernel or a Linux fork. Each imported source file must pass license and portability review.
-
-| Edition | Experience | Main purpose |
-|---|---|---|
-| **Alphex Desktop OS** | A graphical, adaptive environment with windows, app hub, creative tools, development tools and assistive services | PC and laptop |
-| **Alphex Server OS** | A headless system with secure administration, storage, networking, observability, workloads and recovery | Servers and headless devices |
-
-Both editions share one Alphex Kernel and common system services. Desktop starts the visual shell; Server starts the headless service profile. Browser support is a deployment/runtime target, not a third OS edition.
-
-## The independent kernel
-
-The planned Alphex Kernel uses a small, capability-based kernel core. It owns CPU scheduling, virtual memory, interrupts, timers, process isolation, IPC and capability enforcement. Filesystems, networking, drivers and higher-level services are moved to isolated user-mode services where practical.
-
-The first target is x86_64 UEFI in QEMU. The first boot milestone is intentionally small: boot, serial output, memory-map validation, page allocator, interrupt/timer handling, task scheduling and capability-checked IPC.
-
-Read [Alphex Kernel](kernel/README.md) and the [native architecture](ARCHITECTURE.md).
-
-## Reusing Linux source without becoming a Linux distribution
-
-Linux kernel code is not public-domain code. The kernel is GPL-2.0-only with an explicit syscall exception, and imported files must preserve their applicable licenses and notices. Linux's kernel-internal driver interfaces are not a stable external API, so Linux drivers cannot simply be dropped into a different kernel.
-
-Alphex will define its own Alphex Driver Interface (ADI). Selected portable algorithms, libraries and components may be adapted after review. Linux user-space applications will be supported through a separate Linux ELF/syscall compatibility layer, expanded gradually with conformance tests.
-
-See [Source Reuse and Licensing](docs/CODE-REUSE-POLICY.md).
-
-## One app hub, multiple runtimes
-
-The planned Alphex App Hub presents one install/manage experience while choosing the correct runtime for each application format:
-
-- Native Alphex .alx applications.
-- Linux ELF applications through the Linux compatibility subsystem.
-- Windows applications through a Wine-like compatibility runtime or a guest VM.
-- Android applications through an Android framework/runtime environment.
-- macOS applications through limited research compatibility or a properly licensed guest environment on supported hardware.
-- Portable WebAssembly/WASI applications.
-
-This does not mean every app will work. Every runtime has platform, architecture, API, licensing and device limitations. The App Hub must disclose whether an app is native, translated or virtualized and which permissions it receives.
-
-See [Universal Application Strategy](docs/APP-COMPATIBILITY.md).
-
-## Human + AI direction
-
-Alphex aims for powerful AI assistance without taking control away from people. A capable agent may prepare and explain a plan, but the operating system's deterministic permission model remains authoritative.
-
-The action lifecycle is:
-
-**Intent → Plan → Permission preview → Human approval → Sandboxed action → Verification → Audit → Rollback or completion.**
-
-ASI is a long-term research aspiration, not a current product capability. No AI agent gets automatic administrator authority. Core OS usage must remain available without AI, an account, a subscription or an internet connection.
-
-See [Human + AI Operating Principles](docs/AI-HUMAN-PRINCIPLES.md).
-
-## Current repository status
-
-| Component | Status |
+| Edition | Primary role |
 |---|---|
-| Independent Alphex Kernel | Architecture defined; implementation/boot validation pending |
-| Native boot manager | Design stage |
-| Native ABI | Contract design stage |
-| Linux app compatibility | Design stage; not implemented |
-| Windows/Android/macOS runtimes | Compatibility strategy only; not implemented |
-| Desktop SDL2 shell | User-space prototype; not the final native compositor |
-| Server executable | Profile smoke-test; not a full Server OS |
-| App Hub | Specification; not implemented |
-| AI permission broker | Policy specification; not implemented |
-| Bootable Alphex Desktop/Server image | Not available yet |
+| **Alphex Desktop** | Visual ASI workstation for runtime observation, experiments, simulation, diagnostics and operator inspection. |
+| **Alphex Server** | Headless execution fabric for multi-node compute, accelerator orchestration, telemetry, persistent state, checkpointing and recovery. |
 
-The previous Debian/Linux-kernel build experiment has been moved under research/linux-kernel-reference/ so it cannot be mistaken for the Alphex product kernel.
+Both editions share one independent kernel, native ABI, capability model, Alphex Driver Interface (ADI), Co-Model / UPUP contracts and system services. There is no third Mobile edition.
 
-## Build and test the current preview
+## Independent kernel
 
-The current SDL2 desktop shell is still useful for UI development. It is not the independent OS boot process.
+Alphex is not based on Debian/Ubuntu and does not boot an upstream Linux kernel. It owns its boot flow, kernel core, native ABI, scheduler, IPC, capability enforcement, ADI and system services. Selected Linux-origin source may be ported only after per-file license, provenance and portability review. Linux application compatibility is a separate user-space subsystem.
 
-    make clean release
-    build/alphex-desktop --shell-self-test
-    build/alphex-desktop --window
+The first kernel milestone is x86_64 UEFI boot in QEMU with serial diagnostics, memory-map validation, allocator, interrupts/timer, task scheduling and isolated IPC. That milestone is not complete yet.
 
-The Docker/noVNC harness displays that user-space shell inside a container which shares the host kernel. It is a UI test tool only. See [Docker preview guide](packaging/docker/README.md).
+## Co-Model / UPUP
 
-## Roadmap
+**UPUP = Ultimate Processor Unit Program.** The user-defined “glass” between exposed hardware telemetry and the ASI runtime. It reads only signals provided by approved ADI drivers; normalizes CPU/GPU/NPU/memory/storage/network observations; feeds specialist estimators; and gives AARI/DSA short-lived advisory hints. The kernel remains authoritative and independently enforces permissions, ownership, quotas and safe execution.
 
-- [Independent OS roadmap](docs/NATIVE-OS-ROADMAP.md)
-- [Unified architecture](ARCHITECTURE.md)
-- [Kernel architecture](kernel/README.md)
-- [Linux code reuse policy](docs/CODE-REUSE-POLICY.md)
-- [Universal application compatibility](docs/APP-COMPATIBILITY.md)
-- [Human + AI principles](docs/AI-HUMAN-PRINCIPLES.md)
+UPUP is not a physical processor and cannot see unexposed internal hardware state. The current C v1 work is a data contract and validator, not a live sensor or scheduler integration. See [UPUP architecture](docs/UPUP-CO-MODEL.md).
 
-**Alphex OS — built around people, with intelligence under human control.**
+## ML and 1B+ data goal
+
+The earlier resource governor is a synthetic smoke-test, not a trained kernel controller. The previous 50,000-sample resource predictor did not beat the persistence baseline on most held-out metrics and was not promoted. The new research program sets a target of at least 1B unique, deduplicated, valid telemetry observations with usable labels for one prediction target. A manifest gate checks data rights, privacy, deduplication, target coverage, shard hashes and holdout evidence. A bounded-memory reference trainer is included; no 1B+ training run has been completed.
+
+See [training program](research/upup-1b/README.md) and the [five-hour data research brief](AARI-5H-AGENT-BRIEF.md).
+
+## Current development status — read before making claims
+
+- **Kernel:** architecture and roadmap defined; no bootable independent kernel implementation yet.
+- **Desktop:** SDL2 user-space shell preview; not the native compositor or a booted Alphex OS.
+- **Server:** headless profile smoke test; not a bootable Server OS.
+- **UPUP:** C v1 observation/hint contract and unit tests; no live ADI hardware providers or kernel integration yet.
+- **AARI / DSA:** research prototypes and specifications; not production autonomous kernel controllers.
+- **1B+ training:** evidence gate and single-host reference trainer; no billion-row corpus has been approved, staged or trained in this commit.
+
+Docker/noVNC is a UI test harness sharing the host kernel; it does not boot Alphex.
+
+## Build the current user-space prototypes
+
+Install a C compiler, Make, pkg-config, SDL2 and SDL2_ttf development headers:
+
+```bash
+make clean release
+build/alphex-desktop --window
+build/alphex-server --self-test
+make test-upup
+```
+
+For 1B+ training tooling checks:
+
+```bash
+python research/upup-1b/verify_manifest.py --self-test
+python -m pip install -r research/upup-1b/requirements.txt
+python research/upup-1b/train_streaming.py --self-test
+```
+
+See [architecture](ARCHITECTURE.md), [ASI principles](docs/ASI-OS-PRINCIPLES.md), [kernel status](kernel/README.md), [roadmap](docs/NATIVE-OS-ROADMAP.md) and [source reuse policy](docs/CODE-REUSE-POLICY.md).
