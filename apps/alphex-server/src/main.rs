@@ -1,4 +1,4 @@
-use std::io::{self, BufReader, Read, Write};
+use std::io::{self, BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -41,11 +41,20 @@ fn send(stream: &mut TcpStream, status: &str, body: &str, content_type: &str) ->
 }
 fn handle(mut stream: TcpStream, provider: &mut LinuxAdiProvider) -> io::Result<()> {
     stream.set_read_timeout(Some(Duration::from_secs(2)))?;
-    let reader = BufReader::new(stream.try_clone()?);
-    let mut bytes = Vec::new();
-    reader.take(4096).read_to_end(&mut bytes)?;
-    let request = String::from_utf8_lossy(&bytes);
-    let first_line = request.lines().next().unwrap_or("");
+    let mut reader = BufReader::new(stream.try_clone()?);
+    let mut first_line = String::new();
+    reader.read_line(&mut first_line)?;
+    let mut header = String::new();
+    let mut header_bytes = first_line.len();
+    while header_bytes < 4096 {
+        header.clear();
+        let read = reader.read_line(&mut header)?;
+        if read == 0 || header == "\r\n" || header == "\n" { break; }
+        header_bytes += read;
+    }
+    if header_bytes >= 4096 {
+        return send(&mut stream, "431 Request Header Fields Too Large", "Headers too large\n", "text/plain");
+    }
     let mut parts = first_line.split_whitespace();
     let method = parts.next().unwrap_or("");
     let path = parts.next().unwrap_or("/");
