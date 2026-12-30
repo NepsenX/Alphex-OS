@@ -21,7 +21,8 @@
 #define TERMINAL_LINE_LENGTH 160
 #define EDITOR_CAPACITY 4096
 #define SEARCH_CAPACITY 96
-#define TASKBAR_HEIGHT 62
+#define TASKBAR_HEIGHT 66
+#define TOP_PANEL_HEIGHT 34
 #define WINDOW_MIN_WIDTH 390
 #define WINDOW_MIN_HEIGHT 260
 
@@ -287,7 +288,7 @@ static void open_app(ShellState *s, AppId app) {
     w->rect.x = (s->width - w->rect.w) / 2 + (i % 4) * 14;
     w->rect.y = (s->height - TASKBAR_HEIGHT - w->rect.h) / 2 + (i % 4) * 10;
     w->rect.x = clamp_int(w->rect.x, 12, s->width - w->rect.w - 12);
-    w->rect.y = clamp_int(w->rect.y, 12, s->height - TASKBAR_HEIGHT - 90);
+    w->rect.y = clamp_int(w->rect.y, TOP_PANEL_HEIGHT + 8, s->height - TASKBAR_HEIGHT - 90);
     if (app == APP_TERMINAL && s->terminal_line_count == 0) {
         terminal_add(s, "Alphex preview shell [built-in commands only]");
         terminal_add(s, "Type 'help' to see available commands.");
@@ -328,34 +329,53 @@ static void draw_desktop_icon(ShellState *s, AppId app, int x, int y, int index)
 
 static void draw_wallpaper(ShellState *s) {
     int y, x;
-    Color a = s->wallpaper == 1 ? (Color){18, 43, 72, 255} :
-              s->wallpaper == 2 ? (Color){29, 47, 69, 255} : (Color){8, 22, 46, 255};
-    Color b = s->wallpaper == 1 ? (Color){26, 92, 122, 255} :
-              s->wallpaper == 2 ? (Color){75, 56, 99, 255} : (Color){24, 64, 115, 255};
+    const int cx = s->width / 2;
+    const int cy = (s->height - TASKBAR_HEIGHT) / 2 - 8;
+    Color a = s->wallpaper == 1 ? (Color){12, 48, 83, 255} :
+              s->wallpaper == 2 ? (Color){35, 51, 76, 255} : (Color){0, 94, 139, 255};
+    Color b = s->wallpaper == 1 ? (Color){18, 103, 145, 255} :
+              s->wallpaper == 2 ? (Color){77, 90, 116, 255} : (Color){12, 153, 184, 255};
+
+    /* Alpine's classic Xfce desktop is known for its clear blue wallpaper.
+       Alphex uses an original teal-blue gradient and its own mountain mark. */
     for (y = 0; y < s->height; ++y) {
         float t = (float)y / (float)(s->height > 1 ? s->height - 1 : 1);
-        Color c = {(Uint8)(a.r + (b.r - a.r) * t), (Uint8)(a.g + (b.g - a.g) * t),
-                   (Uint8)(a.b + (b.b - a.b) * t), 255};
+        Color c = {
+            (Uint8)(a.r + (b.r - a.r) * t),
+            (Uint8)(a.g + (b.g - a.g) * t),
+            (Uint8)(a.b + (b.b - a.b) * t), 255
+        };
         line(s->renderer, 0, y, s->width, y, c);
     }
-    for (x = 0; x < 4; ++x) {
-        int radius = 120 + x * 46;
-        draw_circle(s->renderer, s->width - 160, 210, radius,
-                    (Color){120, 173, 232, (Uint8)(42 - x * 7)}, 0);
-    }
-    for (x = 0; x < 90; ++x) {
-        int px = (x * 97 + 41) % s->width;
-        int py = (x * 53 + 19) % (s->height > TASKBAR_HEIGHT ? s->height - TASKBAR_HEIGHT : s->height);
-        draw_circle(s->renderer, px, py, (x % 4 == 0) ? 2 : 1, (Color){181, 211, 247, 80}, 1);
-    }
-    fill_round(s->renderer, (SDL_Rect){24, 22, 40, 40}, 13, (Color){37, 108, 204, 255});
-    draw_text_center(s, "A", 44, 29, C_WHITE, s->font_bold);
-    draw_text(s, "ALPHEX", 76, 22, C_WHITE, s->font_bold);
-    draw_text(s, "DESKTOP OS  ·  1.0 FOUNDATION", 76, 47, (Color){203, 222, 245, 255}, s->font_small);
-    draw_text(s, "A calm workspace for everything", 28, s->height - TASKBAR_HEIGHT - 42,
-              (Color){224, 235, 249, 205}, s->font_small);
-}
 
+    /* Quiet background rings, intentionally lower contrast than the desktop icons. */
+    for (x = 0; x < 5; ++x) {
+        int radius = 130 + x * 42;
+        draw_circle(s->renderer, cx, cy - 6, radius,
+                    (Color){188, 229, 244, (Uint8)(34 - x * 5)}, 0);
+    }
+
+    /* Original Alphex mountain/hexagon symbol; no Alpine mouse or wordmark assets. */
+    {
+        const int hx[6] = {cx, cx + 82, cx + 82, cx, cx - 82, cx - 82};
+        const int hy[6] = {cy - 96, cy - 48, cy + 48, cy + 96, cy + 48, cy - 48};
+        int i;
+        for (i = 0; i < 6; ++i) {
+            int j = (i + 1) % 6;
+            line(s->renderer, hx[i], hy[i], hx[j], hy[j], (Color){232, 248, 255, 225});
+        }
+        line(s->renderer, cx - 48, cy + 35, cx - 2, cy - 38, (Color){255, 255, 255, 245});
+        line(s->renderer, cx - 2, cy - 38, cx + 28, cy + 8, (Color){255, 255, 255, 245});
+        line(s->renderer, cx + 28, cy + 8, cx + 53, cy - 24, (Color){255, 255, 255, 245});
+        line(s->renderer, cx + 53, cy - 24, cx + 72, cy + 35, (Color){255, 255, 255, 245});
+        line(s->renderer, cx - 48, cy + 35, cx + 72, cy + 35, (Color){255, 255, 255, 245});
+    }
+    draw_text_center(s, "ALPHEX", cx, cy + 112, C_WHITE, s->font_bold);
+    draw_text_center(s, "UNIVERSAL DESKTOP", cx, cy + 140,
+                     (Color){218, 240, 249, 235}, s->font_small);
+    draw_text_center(s, "Workspace 1", cx, s->height - TASKBAR_HEIGHT - 34,
+                     (Color){220, 239, 248, 190}, s->font_small);
+}
 static int is_app_visible(ShellState *s, AppId app) {
     int i;
     for (i = 0; i < MAX_WINDOWS; ++i)
@@ -364,91 +384,121 @@ static int is_app_visible(ShellState *s, AppId app) {
 }
 
 static void draw_taskbar(ShellState *s) {
-    int i, x, dock_w = 550;
-    int start_x = 18;
-    int bar_y = s->height - TASKBAR_HEIGHT;
+    int i;
+    const AppId pinned[] = {
+        APP_FILES, APP_TERMINAL, APP_BROWSER, APP_SETTINGS,
+        APP_EDITOR, APP_MONITOR, APP_COMODEL, APP_STORE
+    };
+    const int dock_w = 440;
+    const int dock_h = 52;
+    const int dock_x = (s->width - dock_w) / 2;
+    const int dock_y = s->height - TASKBAR_HEIGHT + 6;
     char clock_text[64], date_text[64];
     time_t now = time(NULL);
     struct tm local;
-    SDL_Rect bar = {12, bar_y + 7, s->width - 24, TASKBAR_HEIGHT - 14};
-    fill_round(s->renderer, bar, 20, s->dark_theme ? (Color){13, 20, 33, 236} : (Color){251, 253, 255, 237});
-    stroke_round(s->renderer, bar, 20, s->dark_theme ? (Color){66, 84, 112, 170} : (Color){217, 226, 239, 255});
-    fill_round(s->renderer, (SDL_Rect){start_x, bar_y + 15, 38, 32}, 11, (Color){37, 108, 204, 255});
-    draw_text_center(s, "A", start_x + 19, bar_y + 20, C_WHITE, s->font_bold);
-    fill_round(s->renderer, (SDL_Rect){66, bar_y + 15, 190, 32}, 10,
-               s->dark_theme ? (Color){34, 45, 64, 255} : (Color){236, 241, 248, 255});
-    draw_text(s, "⌕", 78, bar_y + 16, theme_muted(s), s->font_bold);
-    draw_text(s, "Search apps and settings", 104, bar_y + 22, theme_muted(s), s->font_small);
-    x = 278;
-    for (i = 0; i < 8; ++i) {
-        AppId app = (AppId[]){APP_FILES, APP_BROWSER, APP_TERMINAL, APP_SETTINGS,
-                              APP_EDITOR, APP_CALCULATOR, APP_MONITOR, APP_STORE}[i];
-        if (x + 42 > s->width - 245) break;
-        draw_app_icon(s, app, x, bar_y + 15, 32,
-                      s->active_window >= 0 && s->windows[s->active_window].app == app &&
-                      !s->windows[s->active_window].minimized);
-        if (is_app_visible(s, app)) fill_round(s->renderer, (SDL_Rect){x + 12, bar_y + 49, 8, 3}, 2,
-                                                (Color){76, 160, 255, 255});
-        x += 44;
-    }
-    x = 638;
-    for (i = 0; i < MAX_WINDOWS; ++i) {
-        if (s->windows[i].open) {
-            char tab[12];
-            SDL_Rect tab_rect = {x, bar_y + 15, 78, 32};
-            if (x + tab_rect.w > s->width - 205) break;
-            fill_round(s->renderer, tab_rect, 9,
-                       i == s->active_window ? (s->dark_theme ? (Color){49, 72, 104, 255} : (Color){222, 236, 253, 255}) : theme_card(s));
-            (void)snprintf(tab, sizeof(tab), "%.9s", app_name(s->windows[i].app));
-            draw_text_center(s, tab, x + 39, bar_y + 23, theme_text(s), s->font_small);
-            if (s->windows[i].minimized) fill_round(s->renderer, (SDL_Rect){x + 35, bar_y + 49, 8, 2}, 1, theme_muted(s));
-            x += 84;
-        }
-    }
-    (void)dock_w;
-    line(s->renderer, s->width - 190, bar_y + 17, s->width - 190, bar_y + 45, theme_line(s));
-    draw_text(s, s->wifi_enabled ? "●" : "○", s->width - 172, bar_y + 20,
-              s->wifi_enabled ? (Color){74, 190, 151, 255} : theme_muted(s), s->font_small);
-    draw_text(s, "◖", s->width - 146, bar_y + 20, theme_muted(s), s->font_small);
-    draw_text(s, "▰", s->width - 121, bar_y + 20, theme_muted(s), s->font_small);
+    SDL_Rect top = {0, 0, s->width, TOP_PANEL_HEIGHT};
+    SDL_Rect dock = {dock_x, dock_y, dock_w, dock_h};
+
+    /* Traditional thin top panel: Applications / Places / System / status clock. */
+    fill_rect(s->renderer, top, (Color){238, 242, 247, 248});
+    line(s->renderer, 0, TOP_PANEL_HEIGHT - 1, s->width, TOP_PANEL_HEIGHT - 1,
+         (Color){190, 201, 214, 255});
+
+    fill_round(s->renderer, (SDL_Rect){8, 4, 122, 26}, 5,
+               s->show_start ? (Color){206, 224, 242, 255} : (Color){231, 236, 243, 255});
+    fill_round(s->renderer, (SDL_Rect){13, 8, 18, 18}, 4, (Color){25, 112, 166, 255});
+    draw_text_center(s, "A", 22, 8, C_WHITE, s->font_small);
+    draw_text(s, "Applications", 38, 9, (Color){38, 51, 67, 255}, s->font_small);
+
+    fill_round(s->renderer, (SDL_Rect){136, 4, 62, 26}, 5,
+               (Color){231, 236, 243, 255});
+    draw_text(s, "Places", 148, 9, (Color){45, 57, 72, 255}, s->font_small);
+    fill_round(s->renderer, (SDL_Rect){204, 4, 68, 26}, 5,
+               (Color){231, 236, 243, 255});
+    draw_text(s, "System", 216, 9, (Color){45, 57, 72, 255}, s->font_small);
+    draw_text(s, "Alphex Desktop", 292, 9, (Color){105, 119, 137, 255}, s->font_small);
+
+    /* Status area at the right side of the top panel. */
+    draw_text(s, s->wifi_enabled ? "●" : "○", s->width - 218, 9,
+              s->wifi_enabled ? (Color){39, 143, 105, 255} : (Color){113, 126, 143, 255},
+              s->font_small);
+    draw_text(s, "◖", s->width - 190, 8, (Color){81, 98, 117, 255}, s->font_small);
+    draw_text(s, "▰", s->width - 164, 8, (Color){81, 98, 117, 255}, s->font_small);
+    line(s->renderer, s->width - 142, 7, s->width - 142, 27, (Color){197, 207, 218, 255});
     localtime_r(&now, &local);
     (void)strftime(clock_text, sizeof(clock_text), "%H:%M", &local);
-    (void)strftime(date_text, sizeof(date_text), "%d %b", &local);
-    draw_text(s, clock_text, s->width - 96, bar_y + 16, theme_text(s), s->font_small);
-    draw_text(s, date_text, s->width - 96, bar_y + 32, theme_muted(s), s->font_small);
-}
+    (void)strftime(date_text, sizeof(date_text), "%a %d %b", &local);
+    draw_text(s, clock_text, s->width - 128, 5, (Color){42, 55, 71, 255}, s->font_small);
+    draw_text(s, date_text, s->width - 128, 19, (Color){101, 115, 133, 255}, s->font_small);
 
-static void draw_start_menu(ShellState *s) {
-    SDL_Rect panel = {18, s->height - TASKBAR_HEIGHT - 510, 560, 492};
-    int i, x, y;
-    if (panel.y < 10) panel.y = 10;
-    fill_round(s->renderer, panel, 22, theme_panel(s));
-    stroke_round(s->renderer, panel, 22, theme_line(s));
-    draw_text(s, "Welcome to Alphex", panel.x + 26, panel.y + 22, theme_text(s), s->font_bold);
-    draw_text(s, "Find an app or open a workspace", panel.x + 26, panel.y + 51, theme_muted(s), s->font_small);
-    fill_round(s->renderer, (SDL_Rect){panel.x + 24, panel.y + 82, panel.w - 48, 38}, 11, theme_card(s));
-    draw_text(s, "⌕", panel.x + 38, panel.y + 86, theme_muted(s), s->font_bold);
-    draw_text(s, s->search[0] ? s->search : "Search apps, files and settings...", panel.x + 66, panel.y + 94,
-              s->search[0] ? theme_text(s) : theme_muted(s), s->font_small);
-    draw_text(s, "PINNED", panel.x + 26, panel.y + 140, theme_muted(s), s->font_bold);
-    draw_text(s, "All apps  →", panel.x + panel.w - 102, panel.y + 140, theme_muted(s), s->font_small);
+    /* Centered launcher dock, with small running indicators like a lightweight desktop. */
+    fill_round(s->renderer, dock, 9, (Color){18, 45, 66, 228});
+    stroke_round(s->renderer, dock, 9, (Color){188, 219, 233, 200});
     for (i = 0; i < 8; ++i) {
-        AppId app = (AppId[]){APP_BROWSER, APP_FILES, APP_SETTINGS, APP_TERMINAL,
-                              APP_EDITOR, APP_CALCULATOR, APP_CALENDAR, APP_STORE}[i];
-        x = panel.x + 27 + (i % 4) * 128; y = panel.y + 166 + (i / 4) * 92;
-        draw_app_icon(s, app, x + 32, y, 38, 0);
-        draw_text_center(s, app_name(app), x + 51, y + 45, theme_text(s), s->font_small);
+        int x = dock_x + 10 + i * 52;
+        int selected = s->active_window >= 0 &&
+                       s->windows[s->active_window].app == pinned[i] &&
+                       !s->windows[s->active_window].minimized;
+        draw_app_icon(s, pinned[i], x, dock_y + 7, 34, selected);
+        if (is_app_visible(s, pinned[i])) {
+            fill_round(s->renderer, (SDL_Rect){x + 13, dock_y + 44, 8, 3}, 1,
+                       (Color){135, 222, 250, 255});
+        }
     }
-    line(s->renderer, panel.x + 24, panel.y + 360, panel.x + panel.w - 24, panel.y + 360, theme_line(s));
-    draw_text(s, "RECENT", panel.x + 26, panel.y + 376, theme_muted(s), s->font_bold);
-    draw_text(s, "Alphex Desktop getting started", panel.x + 26, panel.y + 405, theme_text(s), s->font_small);
-    draw_text(s, "System profile and desktop basics", panel.x + 26, panel.y + 427, theme_muted(s), s->font_small);
-    draw_text(s, "Alphex  ·  Local preview", panel.x + 26, panel.y + 462, theme_muted(s), s->font_small);
-    draw_text(s, "Power", panel.x + panel.w - 82, panel.y + 462, theme_text(s), s->font_small);
 }
-
+static void draw_start_menu(ShellState *s) {
+    SDL_Rect panel = {12, TOP_PANEL_HEIGHT + 8, 560, 492};
+    int i, x, y;
+    if (panel.y + panel.h > s->height - TASKBAR_HEIGHT - 8)
+        panel.h = s->height - TASKBAR_HEIGHT - panel.y - 8;
+    fill_round(s->renderer, panel, 9, (Color){245, 248, 251, 250});
+    stroke_round(s->renderer, panel, 9, (Color){173, 188, 205, 255});
+    fill_rect(s->renderer, (SDL_Rect){panel.x + 1, panel.y + 1, panel.w - 2, 42},
+              (Color){231, 237, 244, 255});
+    draw_text(s, "Applications", panel.x + 18, panel.y + 13,
+              (Color){38, 55, 74, 255}, s->font_bold);
+    draw_text(s, "Alphex Desktop", panel.x + panel.w - 132, panel.y + 15,
+              (Color){103, 118, 138, 255}, s->font_small);
+    draw_text(s, "Find an application", panel.x + 20, panel.y + 56,
+              (Color){83, 100, 120, 255}, s->font_small);
+    fill_round(s->renderer, (SDL_Rect){panel.x + 18, panel.y + 78, panel.w - 36, 38}, 5,
+               (Color){255, 255, 255, 255});
+    stroke_round(s->renderer, (SDL_Rect){panel.x + 18, panel.y + 78, panel.w - 36, 38}, 5,
+                 (Color){190, 202, 216, 255});
+    draw_text(s, "⌕", panel.x + 30, panel.y + 83, (Color){105, 120, 139, 255}, s->font_bold);
+    draw_text(s, s->search[0] ? s->search : "Type to search applications...",
+              panel.x + 58, panel.y + 90,
+              s->search[0] ? (Color){37, 53, 72, 255} : (Color){125, 139, 156, 255},
+              s->font_small);
+    draw_text(s, "FREQUENTLY USED", panel.x + 20, panel.y + 132,
+              (Color){98, 113, 132, 255}, s->font_bold);
+    draw_text(s, "All applications  →", panel.x + panel.w - 144, panel.y + 132,
+              (Color){72, 104, 137, 255}, s->font_small);
+    for (i = 0; i < 8; ++i) {
+        AppId app = (AppId[]){APP_FILES, APP_TERMINAL, APP_BROWSER, APP_SETTINGS,
+                              APP_EDITOR, APP_MONITOR, APP_CALCULATOR, APP_STORE}[i];
+        x = panel.x + 22 + (i % 4) * 130;
+        y = panel.y + 158 + (i / 4) * 92;
+        fill_round(s->renderer, (SDL_Rect){x, y, 116, 76}, 5, (Color){236, 241, 247, 255});
+        draw_app_icon(s, app, x + 39, y + 8, 34, 0);
+        draw_text_center(s, app_name(app), x + 58, y + 48,
+                         (Color){40, 55, 73, 255}, s->font_small);
+    }
+    line(s->renderer, panel.x + 18, panel.y + 354,
+         panel.x + panel.w - 18, panel.y + 354, (Color){203, 213, 224, 255});
+    draw_text(s, "RECENT", panel.x + 20, panel.y + 370,
+              (Color){98, 113, 132, 255}, s->font_bold);
+    draw_text(s, "Alphex Desktop getting started", panel.x + 20, panel.y + 397,
+              (Color){44, 60, 78, 255}, s->font_small);
+    draw_text(s, "System profile and desktop basics", panel.x + 20, panel.y + 419,
+              (Color){111, 126, 145, 255}, s->font_small);
+    draw_text(s, "Alphex · Local preview", panel.x + 20, panel.y + 464,
+              (Color){111, 126, 145, 255}, s->font_small);
+    draw_text(s, "Power", panel.x + panel.w - 62, panel.y + 464,
+              (Color){57, 73, 92, 255}, s->font_small);
+}
 static void draw_quick_panel(ShellState *s) {
-    SDL_Rect panel = {s->width - 326, s->height - TASKBAR_HEIGHT - 350, 304, 334};
+    SDL_Rect panel = {s->width - 326, TOP_PANEL_HEIGHT + 8, 304, 334};
     if (panel.y < 8) panel.y = 8;
     fill_round(s->renderer, panel, 20, theme_panel(s)); stroke_round(s->renderer, panel, 20, theme_line(s));
     draw_text(s, "Quick settings", panel.x + 22, panel.y + 20, theme_text(s), s->font_bold);
@@ -478,7 +528,7 @@ static void draw_quick_panel(ShellState *s) {
 }
 
 static void draw_notifications(ShellState *s) {
-    SDL_Rect p = {s->width - 360, 20, 338, 220};
+    SDL_Rect p = {s->width - 360, TOP_PANEL_HEIGHT + 8, 338, 220};
     fill_round(s->renderer, p, 20, theme_panel(s)); stroke_round(s->renderer, p, 20, theme_line(s));
     draw_text(s, "Notifications", p.x + 22, p.y + 20, theme_text(s), s->font_bold);
     fill_round(s->renderer, (SDL_Rect){p.x + 18, p.y + 62, p.w - 36, 67}, 12, theme_card(s));
@@ -716,11 +766,11 @@ static void draw_app_window(ShellState *s, int index, float elapsed) {
     SDL_Rect content = {r.x + 1, r.y + 48, r.w - 2, r.h - 49};
     int active = index == s->active_window;
     Color frame = theme_panel(s);
-    Color title = s->dark_theme ? (Color){27, 39, 58, 255} : (Color){249, 251, 254, 255};
-    fill_round(s->renderer, (SDL_Rect){r.x + 5, r.y + 7, r.w, r.h}, 17, (Color){0, 0, 0, 72});
-    fill_round(s->renderer, r, 15, frame);
-    stroke_round(s->renderer, r, 15, active ? (Color){84, 151, 229, 255} : theme_line(s));
-    fill_round(s->renderer, (SDL_Rect){r.x + 1, r.y + 1, r.w - 2, 48}, 14, title);
+    Color title = s->dark_theme ? (Color){27, 39, 58, 255} : (Color){230, 236, 243, 255};
+    fill_round(s->renderer, (SDL_Rect){r.x + 3, r.y + 5, r.w, r.h}, 8, (Color){0, 0, 0, 48});
+    fill_round(s->renderer, r, 8, frame);
+    stroke_round(s->renderer, r, 8, active ? (Color){76, 139, 190, 255} : theme_line(s));
+    fill_round(s->renderer, (SDL_Rect){r.x + 1, r.y + 1, r.w - 2, 48}, 7, title);
     fill_rect(s->renderer, (SDL_Rect){r.x + 1, r.y + 35, r.w - 2, 14}, title);
     draw_app_icon(s, w->app, r.x + 15, r.y + 10, 27, 0);
     draw_text(s, app_name(w->app), r.x + 54, r.y + 15, theme_text(s), s->font_small);
@@ -755,14 +805,14 @@ static void draw_app_window(ShellState *s, int index, float elapsed) {
 static void draw_desktop(ShellState *s, float elapsed) {
     int i;
     draw_wallpaper(s);
-    draw_text(s, "DESKTOP", 29, 92, (Color){224, 237, 252, 210}, s->font_small);
-    draw_desktop_icon(s, APP_FILES, 26, 126, 0);
-    draw_desktop_icon(s, APP_BROWSER, 26, 212, 1);
-    draw_desktop_icon(s, APP_TERMINAL, 26, 298, 2);
-    draw_desktop_icon(s, APP_COMODEL, 26, 384, 3);
-    draw_desktop_icon(s, APP_TRASH, 26, 470, 4);
+    draw_desktop_icon(s, APP_FILES, 22, 62, 0);
+    draw_desktop_icon(s, APP_BROWSER, 22, 146, 1);
+    draw_desktop_icon(s, APP_TERMINAL, 22, 230, 2);
+    draw_desktop_icon(s, APP_COMODEL, 22, 314, 3);
+    draw_desktop_icon(s, APP_TRASH, 22, 398, 4);
     for (i = 0; i < MAX_WINDOWS; ++i)
-        if (s->windows[i].open && !s->windows[i].minimized && i != s->active_window) draw_app_window(s, i, elapsed);
+        if (s->windows[i].open && !s->windows[i].minimized && i != s->active_window)
+            draw_app_window(s, i, elapsed);
     if (s->active_window >= 0 && s->active_window < MAX_WINDOWS &&
         s->windows[s->active_window].open && !s->windows[s->active_window].minimized)
         draw_app_window(s, s->active_window, elapsed);
@@ -772,15 +822,20 @@ static void draw_desktop(ShellState *s, float elapsed) {
     if (s->show_notifications) draw_notifications(s);
     if (s->show_power) {
         SDL_Rect p = {s->width - 258, s->height - TASKBAR_HEIGHT - 166, 236, 148};
-        fill_round(s->renderer, p, 16, theme_panel(s)); stroke_round(s->renderer, p, 16, theme_line(s));
-        draw_text(s, "Preview session", p.x + 18, p.y + 18, theme_text(s), s->font_bold);
-        draw_text(s, "Exit desktop preview", p.x + 18, p.y + 56, theme_muted(s), s->font_small);
-        draw_text(s, "Close this window to exit", p.x + 18, p.y + 83, theme_muted(s), s->font_small);
-        fill_round(s->renderer, (SDL_Rect){p.x + 18, p.y + 108, p.w - 36, 26}, 8, (Color){180, 61, 74, 255});
-        draw_text_center(s, "Exit preview", p.x + p.w / 2, p.y + 112, C_WHITE, s->font_small);
+        fill_round(s->renderer, p, 9, (Color){245, 248, 251, 250});
+        stroke_round(s->renderer, p, 9, (Color){173, 188, 205, 255});
+        draw_text(s, "Preview session", p.x + 18, p.y + 18,
+                  (Color){38, 55, 74, 255}, s->font_bold);
+        draw_text(s, "Exit desktop preview", p.x + 18, p.y + 56,
+                  (Color){103, 118, 138, 255}, s->font_small);
+        draw_text(s, "Close this window to exit", p.x + 18, p.y + 83,
+                  (Color){103, 118, 138, 255}, s->font_small);
+        fill_round(s->renderer, (SDL_Rect){p.x + 18, p.y + 108, p.w - 36, 26}, 4,
+                   (Color){180, 61, 74, 255});
+        draw_text_center(s, "Exit preview", p.x + p.w / 2, p.y + 112,
+                         C_WHITE, s->font_small);
     }
 }
-
 static void calculate_result(ShellState *s) {
     const char *p = s->calculator;
     double values[64]; char ops[64]; int n = 0, opn = 0;
@@ -954,32 +1009,48 @@ static int find_window_at(ShellState *s, int x, int y) {
 
 static void handle_mouse_down(ShellState *s, int x, int y, Uint8 button, Uint8 clicks) {
     int i;
-    int bar_y = s->height - TASKBAR_HEIGHT;
-    SDL_Rect start = {18, bar_y + 7, 42, 48};
-    SDL_Rect search = {66, bar_y + 15, 190, 32};
-    SDL_Rect taskbar = {12, bar_y + 7, s->width - 24, TASKBAR_HEIGHT - 14};
+    const int dock_w = 440;
+    const int dock_x = (s->width - dock_w) / 2;
+    const int dock_y = s->height - TASKBAR_HEIGHT + 6;
+    SDL_Rect applications = {8, 4, 122, 26};
+    SDL_Rect places = {136, 4, 62, 26};
+    SDL_Rect system = {204, 4, 68, 26};
+    SDL_Rect top = {0, 0, s->width, TOP_PANEL_HEIGHT};
+    SDL_Rect dock = {dock_x, dock_y, dock_w, 52};
+
     if (button != SDL_BUTTON_LEFT) return;
+
     if (s->show_start) {
-        SDL_Rect p = {18, s->height - TASKBAR_HEIGHT - 510, 560, 492};
-        if (p.y < 10) p.y = 10;
-        if (point_in((SDL_Rect){p.x + 24, p.y + 82, p.w - 48, 38}, x, y)) { s->input_focus = 1; return; }
+        SDL_Rect p = {12, TOP_PANEL_HEIGHT + 8, 560, 492};
+        if (p.y + p.h > s->height - TASKBAR_HEIGHT - 8)
+            p.h = s->height - TASKBAR_HEIGHT - p.y - 8;
+        if (point_in((SDL_Rect){p.x + 18, p.y + 78, p.w - 36, 38}, x, y)) {
+            s->input_focus = 1;
+            return;
+        }
         if (point_in(p, x, y)) {
-            if (y >= p.y + 448 && x >= p.x + p.w - 112) { s->show_start = 0; s->show_power = 1; return; }
-            if (y >= p.y + 138 && y < p.y + 160 && x >= p.x + p.w - 138) { open_app(s, APP_STORE); return; }
-            if (y >= p.y + 166 && y <= p.y + 354) {
-                int col = clamp_int((x - (p.x + 27)) / 128, 0, 3);
-                int row = clamp_int((y - (p.y + 166)) / 92, 0, 1);
-                AppId app = (AppId[]){APP_BROWSER, APP_FILES, APP_SETTINGS, APP_TERMINAL,
-                                      APP_EDITOR, APP_CALCULATOR, APP_CALENDAR, APP_STORE}[row * 4 + col];
-                open_app(s, app); return;
+            if (y >= p.y + 448 && x >= p.x + p.w - 112) {
+                s->show_start = 0; s->show_power = 1; return;
+            }
+            if (y >= p.y + 132 && y < p.y + 154 && x >= p.x + p.w - 156) {
+                open_app(s, APP_STORE); return;
+            }
+            if (y >= p.y + 158 && y < p.y + 342) {
+                int col = clamp_int((x - (p.x + 22)) / 130, 0, 3);
+                int row = clamp_int((y - (p.y + 158)) / 92, 0, 1);
+                AppId app = (AppId[]){APP_FILES, APP_TERMINAL, APP_BROWSER, APP_SETTINGS,
+                                      APP_EDITOR, APP_MONITOR, APP_CALCULATOR, APP_STORE}[row * 4 + col];
+                open_app(s, app);
+                return;
             }
             return;
         }
-        s->show_start = 0; s->input_focus = 0;
+        s->show_start = 0;
+        s->input_focus = 0;
     }
+
     if (s->show_quick) {
-        SDL_Rect p = {s->width - 326, s->height - TASKBAR_HEIGHT - 350, 304, 334};
-        if (p.y < 8) p.y = 8;
+        SDL_Rect p = {s->width - 326, TOP_PANEL_HEIGHT + 8, 304, 334};
         if (point_in((SDL_Rect){p.x + 20, p.y + 62, 124, 64}, x, y)) s->wifi_enabled = !s->wifi_enabled;
         else if (point_in((SDL_Rect){p.x + 158, p.y + 62, 124, 64}, x, y)) s->bluetooth_enabled = !s->bluetooth_enabled;
         else if (point_in((SDL_Rect){p.x + 22, p.y + 162, 260, 28}, x, y)) s->brightness = s->brightness >= 90 ? 30 : s->brightness + 20;
@@ -988,51 +1059,48 @@ static void handle_mouse_down(ShellState *s, int x, int y, Uint8 button, Uint8 c
         else if (!point_in(p, x, y)) s->show_quick = 0;
         return;
     }
+
     if (s->show_notifications) s->show_notifications = 0;
-    if (point_in(taskbar, x, y)) {
-        if (point_in(start, x, y)) { s->show_start = !s->show_start; s->input_focus = s->show_start ? 1 : 0; s->show_quick = 0; return; }
-        if (point_in(search, x, y)) { s->show_start = 1; s->input_focus = 1; return; }
-        if (x > s->width - 190) {
-            if (x > s->width - 100) s->show_notifications = 1;
-            else s->show_quick = !s->show_quick;
+
+    if (point_in(top, x, y)) {
+        if (point_in(applications, x, y)) {
+            s->show_start = !s->show_start;
+            s->show_quick = 0;
+            s->input_focus = s->show_start ? 1 : 0;
             return;
         }
-        if (x >= 278) {
-            AppId pinned[] = {APP_FILES, APP_BROWSER, APP_TERMINAL, APP_SETTINGS,
-                              APP_EDITOR, APP_CALCULATOR, APP_MONITOR, APP_STORE};
-            int index = (x - 278) / 44;
-            if (index >= 0 && index < 8 && x < 630) { open_app(s, pinned[index]); return; }
-            if (x >= 638) {
-                int tab_x = 638;
-                for (i = 0; i < MAX_WINDOWS; ++i) {
-                    if (s->windows[i].open) {
-                        if (x >= tab_x && x < tab_x + 78 && y >= bar_y + 15 && y < bar_y + 47) {
-                            if (s->active_window == i && !s->windows[i].minimized) {
-                                s->windows[i].minimized = 1; s->active_window = -1;
-                            } else { s->windows[i].minimized = 0; move_window_to_front(s, i); }
-                            return;
-                        }
-                        tab_x += 84;
-                        if (tab_x > s->width - 205) break;
-                    }
-                }
-            }
-        }
-        for (i = 0; i < MAX_WINDOWS; ++i) {
-            if (s->windows[i].open && s->windows[i].minimized) { s->windows[i].minimized = 0; move_window_to_front(s, i); return; }
-        }
+        if (point_in(places, x, y)) { open_app(s, APP_FILES); return; }
+        if (point_in(system, x, y)) { open_app(s, APP_SETTINGS); return; }
+        if (x >= s->width - 136) { s->show_notifications = 1; return; }
+        if (x >= s->width - 230) { s->show_quick = !s->show_quick; return; }
         return;
     }
+
+    if (point_in(dock, x, y)) {
+        AppId pinned[] = {APP_FILES, APP_TERMINAL, APP_BROWSER, APP_SETTINGS,
+                          APP_EDITOR, APP_MONITOR, APP_COMODEL, APP_STORE};
+        int index = (x - (dock_x + 10)) / 52;
+        if (index >= 0 && index < 8 && x >= dock_x + 8 && x < dock_x + dock_w - 8)
+            open_app(s, pinned[index]);
+        return;
+    }
+
     if (s->show_power) {
         SDL_Rect p = {s->width - 258, s->height - TASKBAR_HEIGHT - 166, 236, 148};
         if (point_in((SDL_Rect){p.x + 18, p.y + 108, p.w - 36, 26}, x, y)) s->running = 0;
-        s->show_power = 0; return;
+        s->show_power = 0;
+        return;
     }
-    if (y > 105 && x < 112) {
-        int row = (y - 126) / 86;
+
+    if (y >= 62 && y < 482 && x < 112) {
+        int row = (y - 62) / 84;
         AppId icons[] = {APP_FILES, APP_BROWSER, APP_TERMINAL, APP_COMODEL, APP_TRASH};
-        if (row >= 0 && row < 5) { if (clicks >= 2) open_app(s, icons[row]); return; }
+        if (row >= 0 && row < 5) {
+            if (clicks >= 2) open_app(s, icons[row]);
+            return;
+        }
     }
+
     i = find_window_at(s, x, y);
     if (i >= 0) {
         AppWindow *w = &s->windows[i];
@@ -1042,20 +1110,31 @@ static void handle_mouse_down(ShellState *s, int x, int y, Uint8 button, Uint8 c
             if (rel_x >= w->rect.w - 48) { close_active(s); return; }
             if (rel_x >= w->rect.w - 84) {
                 if (w->maximized) { w->rect = w->restore_rect; w->maximized = 0; }
-                else { w->restore_rect = w->rect; w->rect = (SDL_Rect){12, 12, s->width - 24, s->height - TASKBAR_HEIGHT - 24}; w->maximized = 1; }
+                else {
+                    w->restore_rect = w->rect;
+                    w->rect = (SDL_Rect){12, TOP_PANEL_HEIGHT + 8, s->width - 24,
+                                         s->height - TASKBAR_HEIGHT - TOP_PANEL_HEIGHT - 16};
+                    w->maximized = 1;
+                }
                 return;
             }
             if (rel_x >= w->rect.w - 120) { w->minimized = 1; s->active_window = -1; return; }
-            w->dragging = 1; w->restore_rect.x = x - w->rect.x; w->restore_rect.y = y - w->rect.y; return;
+            w->dragging = 1;
+            w->restore_rect.x = x - w->rect.x;
+            w->restore_rect.y = y - w->rect.y;
+            return;
         }
         if (x >= w->rect.x + w->rect.w - 22 && y >= w->rect.y + w->rect.h - 22) {
-            w->resizing = 1; w->restore_rect.x = x; w->restore_rect.y = y; return;
+            w->resizing = 1;
+            w->restore_rect.x = x;
+            w->restore_rect.y = y;
+            return;
         }
-        handle_app_click(s, w, x, y); return;
+        handle_app_click(s, w, x, y);
+        return;
     }
     s->input_focus = 0;
 }
-
 static void handle_event(ShellState *s, SDL_Event *event) {
     if (event->type == SDL_QUIT) s->running = 0;
     else if (event->type == SDL_KEYDOWN) handle_key(s, &event->key);
@@ -1111,7 +1190,7 @@ cleanup:
 int alphex_shell_run(void) {
     ShellState s; SDL_Event event; Uint64 frequency, frame_ticks, last_fps; int result = 1;
     memset(&s, 0, sizeof(s));
-    s.running = 1; s.dark_theme = 1; s.wifi_enabled = 1; s.bluetooth_enabled = 0;
+    s.running = 1; s.dark_theme = 0; s.wifi_enabled = 1; s.bluetooth_enabled = 0;
     s.volume = 65; s.brightness = 80; s.active_window = -1; s.wallpaper = 0;
     s.browser_url[0] = '\0'; (void)snprintf(s.file_path, sizeof(s.file_path), "Home");
     for (int i = 0; i < APP_COUNT; ++i) s.installed[i] = 1;

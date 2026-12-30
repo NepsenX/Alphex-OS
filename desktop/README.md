@@ -12,6 +12,10 @@ The Desktop edition now opens a 2D desktop-shell prototype instead of showing th
 - Notifications panel and preview-session exit control.
 - Responsive desktop layout for the 1280x720 noVNC test display and smaller local windows.
 
+## Visual design direction
+
+The desktop shell uses a traditional, lightweight Xfce-inspired arrangement: a thin top panel with Applications / Places / System, left-side desktop shortcuts, a blue-teal Alphex wallpaper, resizable application windows, and a centered bottom launcher dock. The visual implementation and Alphex mountain mark are original; this is not the Xfce desktop environment and does not include Alpine Linux branding or artwork.
+
 ## Built-in applications
 
 | App | Current preview capability |
