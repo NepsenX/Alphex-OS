@@ -14,7 +14,7 @@ fn run(program: &str, args: &[&std::ffi::OsStr]) -> Result<i32, String> {
 fn extension(path: &Path) -> String {
     path.extension().and_then(|value| value.to_str()).unwrap_or("").to_ascii_lowercase()
 }
-fn install(path: &Path) -> Result<ExitCode, String> {
+fn install(path: &Path) -> Result<i32, String> {
     if !path.is_file() { return Err(format!("file not found: {}", path.display())); }
     match extension(path).as_str() {
         "deb" => {
@@ -41,7 +41,7 @@ fn install(path: &Path) -> Result<ExitCode, String> {
         _ => Err("unsupported installer. Supported routes: .deb, .flatpak/.flatpakref, .apk via Waydroid, and .exe/.msi via Wine.".into()),
     }
 }
-fn launch(path: &Path) -> Result<ExitCode, String> {
+fn launch(path: &Path) -> Result<i32, String> {
     if !path.is_file() { return Err(format!("file not found: {}", path.display())); }
     match extension(path).as_str() {
         "exe" => {
