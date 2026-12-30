@@ -1,77 +1,125 @@
 # Alphex OS
 
-One Rust system foundation. Two editions. One independent kernel architecture.
+**A customized Linux operating system with a Rust-built Alphex experience.**
 
-Alphex is a Rust-first, ASI-oriented operating-system project. Active system, Desktop, Server, browser, update, intelligence, and kernel-contract implementations are Rust. Python and C build dependencies have been removed from the active system path. Historical data, reports, and metrics remain as research evidence.
+Alphex uses the Linux kernel as its real kernel. Alphex adds its own Desktop and Server editions, system services, AI advisory layer, UPUP/ADI telemetry path, Blood system language and updater, Blood Browser, application compatibility router, branding and installation profile.
 
-## Editions
+## Exactly two editions
 
-| Edition | Role |
+| Edition | Purpose |
 |---|---|
-| Alphex Desktop | Visual workstation for system observation, experiments, diagnostics, application launching, and operator control. |
-| Alphex Server | Headless execution service for workloads, telemetry, and shared system APIs. |
+| **Alphex Desktop** | A graphical workstation with the Alphex control surface, application hub, system monitor, Blood Update Center and Blood Browser. |
+| **Alphex Server** | A headless Linux system for managed workloads, telemetry, AI-assisted operations and server services. |
 
-Both editions use one independent-kernel architecture, shared Rust contracts, capability model, ADI and UPUP boundaries, and common services. There is no Mobile edition.
+Both editions share the Linux kernel baseline, ABI, security configuration, Rust service contracts, UPUP/ADI provider interfaces, Blood tooling and package policy.
 
-## Rust architecture
+## System architecture
 
-- alphex-kernel-core: no_std capability, task-state, and resource-policy primitives.
-- alphex-core: shared edition identity and system contracts.
-- alphex-upup: typed ADI/UPUP telemetry contracts with explicit Unknown values.
-- alphex-ai: bounded advisory estimator; no trained weights or privileged authority.
-- Blood: declarative system-update language interpreted by Rust.
-- bloodd: signed manifest verification, HTTPS package download, SHA-256 validation, and staged updates.
-- Blood Browser: Rust WebView host using the platform WebKitGTK engine on Linux.
-- Alphex Desktop: refreshed native Rust control surface.
-- Alphex Server: headless Rust health/status service.
+~~~text
+Hardware
+   |
+   v
+Linux kernel (scheduler, memory, drivers, filesystems, namespaces, cgroups)
+   |
+   +-- Linux ADI providers (/proc, /sys, approved device interfaces)
+   |      |
+   |      v
+   |    UPUP observation and validation
+   |      |
+   |      v
+   |    Rust AI advisory services (never kernel authority)
+   |
+   +-- Linux application ABI
+   |      +-- Native Linux ELF / .deb / Flatpak / AppImage
+   |      +-- Windows EXE/MSI via optional Wine
+   |      +-- Android APK via optional Waydroid
+   |      +-- macOS APP/DMG: experimental research only; not universal
+   |
+   +-- Alphex system services
+          +-- Blood language + bloodd updater
+          +-- Blood Browser
+          +-- Alphex App Router
+          +-- Desktop or Server edition
+          +-- AI / workload coordinator
+~~~
 
-## Build
+AI is deliberately outside the privileged kernel. It can recommend and forecast; the Linux kernel and deterministic service policy enforce permissions, cgroups, namespaces, seccomp, device access and resource limits. UPUP sees only measurements exposed through approved ADI providers. Unknown measurements remain Unknown.
 
-Install a current stable Rust toolchain. On Debian/Ubuntu, install the native GUI/WebView dependencies:
+## Included Rust programs
 
-    sudo apt-get update
-    sudo apt-get install -y build-essential pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev libxkbcommon-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libgl1-mesa-dev
+- **alphex-desktop** — Alphex graphical control surface.
+- **alphex-server** — headless service with health, status and ADI telemetry endpoints.
+- **blood** — preinstalled Blood 1.0.0 policy-language CLI.
+- **bloodd** — signed update manifest verifier and package stager.
+- **blood-browser** — Rust WebView browser host using the platform web engine.
+- **alphex-app** — format-aware app installer/launcher for supported runtimes.
 
-Then run:
+## Application compatibility
 
-    cargo fmt --all
-    cargo test --workspace --all-targets
-    cargo build --workspace --release
-
-Run Desktop:
-
-    cargo run -p alphex-desktop
-
-Run Server:
-
-    cargo run -p alphex-server -- --serve 127.0.0.1:7100
-
-Run Blood Browser:
-
-    cargo run -p blood-browser -- --url https://www.example.com
-
-Validate the Blood policy:
-
-    cargo run -p bloodd -- --check-policy
-
-## Docker and noVNC
-
-    bash scripts/test-alphex.sh --install-deps --docker
-
-Open Cloud Shell Web Preview on port 6080 after the script reports the browser interface ready. Stop it with the Docker command printed by the script. Docker shares the host kernel and does not boot Alphex.
-
-## Honest implementation status
-
-| Component | Status |
+| Format | Route |
 |---|---|
-| Rust workspace | Added; compilation must be confirmed by CI. |
-| Desktop | Native Rust user-space UI; not a native kernel compositor. |
-| Server | Rust HTTP health/status service; not a bootable Server OS. |
-| Blood | Policy parser, Ed25519 verification, bounded downloads, SHA-256 validation, and package staging. Sample release key is unset. |
-| Blood Browser | Rust window host with embedded platform WebView; Linux engine is WebKitGTK. Not a new browser engine. |
-| Kernel | no_std policy primitives; no bootable independent kernel yet. |
-| UPUP / ADI | Rust contracts exist, but no live hardware providers. |
-| AI | Advisory estimator only; no trained production model. |
-| 1B+ training | Future Rust research work; no billion-row training run is claimed. |
+| Linux ELF, .deb, Flatpak, AppImage | Native Linux |
+| Windows .exe / .msi | Wine, optional and app-dependent |
+| Android .apk | Waydroid, optional and environment-dependent |
+| macOS .app / .dmg | No general Linux compatibility promise; Darling remains experimental |
 
-The 128 MiB RAM and 200 MiB storage numbers remain design targets, not certified whole-OS measurements. Automatic update activation remains disabled until native boot slots and rollback are implemented.
+One App Hub can manage formats, but a single installer cannot make different operating-system APIs universally compatible. The App Router checks the required runtime and fails clearly when it is missing.
+
+## Build the Rust workspace
+
+On Debian/Ubuntu:
+
+~~~bash
+sudo apt-get update
+sudo apt-get install -y build-essential pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev \
+  libxkbcommon-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libgl1-mesa-dev
+~~~
+
+Then:
+
+~~~bash
+cargo fmt --all -- --check
+cargo test --workspace --all-targets
+cargo build --workspace --release
+~~~
+
+Run the components:
+
+~~~bash
+cargo run -p alphex-desktop
+cargo run -p alphex-server -- --serve 127.0.0.1:7100
+cargo run -p blood-cli -- --version
+cargo run -p blood-cli -- check config/system-update.blood
+cargo run -p blood-browser -- --url https://www.example.com
+cargo run -p alphex-app -- --self-test
+~~~
+
+## Build an Alphex Linux root filesystem
+
+A Debian-based root filesystem builder is provided:
+
+~~~bash
+sudo bash scripts/build-alphex-rootfs.sh
+~~~
+
+It produces a rootfs archive under out/. It is **not yet an installer ISO or a verified bootable disk image**. A disk-image/UEFI installer and hardware qualification are separate release gates.
+
+## Blood automatic updates
+
+Blood 1.0.0 is installed as the system policy language. bloodd checks HTTPS manifests, requires Ed25519 signatures and SHA-256 validation, and stages downloads. The sample policy intentionally has no release public key and a placeholder source; updates remain fail-closed until NepsenX publishes a signed release manifest and key. Activation also requires verified A/B boot slots and rollback.
+
+## Verification status
+
+| Component | Current state |
+|---|---|
+| Linux kernel | Uses the host/distribution Linux kernel; no Alphex-owned kernel fork. |
+| ADI | Live CPU and memory provider from Linux procfs; GPU and storage remain Unknown. |
+| UPUP | Rust telemetry contracts and validation. |
+| AI | Rust advisory estimator foundation; no production-trained ASI model claimed. |
+| Blood | Versioned policy language, CLI, signature verifier and staging updater. |
+| Blood Browser | Linux WebKitGTK host; it is not a new browser engine. |
+| App compatibility | Native Linux path plus optional Wine/Waydroid dispatch; macOS is not generally supported. |
+| Desktop / Server | Rust user-space programs; they are not themselves the Linux kernel. |
+| Full OS image | Rootfs build path only; installer ISO and hardware boot acceptance remain incomplete. |
+
+The 128 MiB RAM and 200 MiB storage figures are not treated as whole-OS requirements or certified measurements.

@@ -1,33 +1,33 @@
-# Alphex Native OS Roadmap — ASI Edition
+# Alphex OS roadmap — Linux distribution
 
-## M0 — Source-of-truth and contracts
-Keep one main branch, one independent kernel plan, two editions, documented Linux-source provenance and testable UPUP contracts. **Current focus.**
+## M0 — Linux base and source of truth
+Use the distribution-supplied Linux kernel. Maintain two editions (Desktop and Server), one shared Rust service workspace, kernel configuration requirements, package manifest and reproducible build metadata.
 
-## M1 — Real boot proof
-x86_64 UEFI boot in QEMU; serial log, panic path, validated memory map and reproducible image build.
+## M1 — Build a real root filesystem
+Build the Debian-based rootfs archive, include Linux kernel packages, systemd, networking, security defaults, Desktop or Server profiles, Blood CLI and Alphex system services. Verify package provenance and repeatable output.
 
-## M2 — Kernel foundations
-Physical page allocator, virtual memory, interrupt/exception dispatch, timer, task/thread lifecycle, scheduler, capability handles and bounded IPC.
+## M2 — Kernel integration
+Test the required cgroups, namespaces, seccomp, overlay filesystem and optional Binder kernel configuration on supported x86_64 and ARM64 hardware. Keep a small, reviewable kernel patch set only when upstream configuration cannot provide the required behavior.
 
-## M3 — Minimal isolated service graph
-Enter user mode, load one trusted service, add driver-provider boundary and service restart/failure containment. Build a simple native ABI.
+## M3 — ADI and UPUP telemetry
+Extend the existing Linux procfs CPU/memory provider. Add explicit, permission-aware providers for storage, GPU and accelerator telemetry. Use validation, timestamps, stale-data handling, record/replay tests and hardware qualification.
 
-## M4 — UPUP / Co-Model data plane
-Implement QEMU telemetry provider first; sequence-safe observation ring buffer; stale-data handling; CPU/memory providers; record/replay tests; then real hardware ADI providers. UPUP stays user-mode and advisory.
+## M4 — AI advisory service
+Connect measured ADI observations to the Rust AI runtime. Start with bounded workload forecasts and recommendations. Train only on licensed, target-labelled datasets; evaluate against simple baselines and grouped temporal holdouts. AI never receives privileged authority.
 
-## M5 — ASI execution primitives
-Workload envelopes, checkpoint/restart, model/runtime process isolation, accelerator discovery and bounded orchestration. Add AARI/DSA only after deterministic policy and test harnesses exist.
+## M5 — Blood system language and secure updates
+Version the language and CLI, publish signed manifests, keep release private keys offline, stage atomic updates, then implement A/B boot slots and prove rollback before activation is enabled.
 
-## M6 — Server edition
-Multi-node identity, authenticated control plane, telemetry aggregation, job placement, storage/checkpoint services and recovery.
+## M6 — Application compatibility
+Native Linux packages first; add Wine for selected Windows apps and Waydroid for Android only on qualified kernels/sessions. Build a per-app test matrix. macOS remains experimental and must not be marketed as universal.
 
-## M7 — Desktop edition
-Native compositor/window manager, observation workbench, simulation/diagnostic panels and operator governance interface.
+## M7 — Blood Browser and Desktop
+Harden the platform WebView, add tab/profile/download/permission management, and evolve the Alphex control surface into a complete desktop session. Keep the native engine and security updates attributable to their upstream maintainers.
 
-## M8 — Specialist ML qualification
-Build target-specific, licensed and deduplicated corpora; grouped temporal holdouts; 1B+ target-labelled observations where available; compare against persistence and heuristics; calibrate uncertainty; measure drift. No model is promoted without reproducible held-out gains.
+## M8 — Server qualification
+Add authenticated management, measured workload isolation, checkpointing, observability and recovery. Verify resource controls through Linux cgroups and namespaces.
 
-## M9 — Hardware expansion and hardening
-Broaden CPU/GPU/NPU/accelerator and architecture support, formal threat modelling, fuzzing, recovery, update signing and measured performance.
+## M9 — Release qualification
+Produce signed bootable disk/installer images for supported hardware, secure boot policy, update rollback, SBOMs, reproducible build evidence, installer tests and hardware compatibility reports.
 
-Milestones are not claims of completion. Each requires a boot log, test evidence, supported-hardware list and measured acceptance report.
+A rootfs archive, a graphical preview or a successful Rust test suite is not evidence of a complete bootable operating system. Each milestone requires a reproducible artifact and acceptance evidence.

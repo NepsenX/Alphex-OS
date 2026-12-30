@@ -1,4 +1,4 @@
-name: Alphex Rust CI
+name: Alphex Linux OS CI
 on:
   push:
     branches: [main]
@@ -8,12 +8,12 @@ on:
 permissions:
   contents: read
 jobs:
-  verify:
+  linux-workspace:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - name: Install native Linux dependencies
+      - name: Install Linux native dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends build-essential pkg-config libgtk-3-dev \
@@ -22,11 +22,11 @@ jobs:
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable
         with:
-          components: rustfmt, clippy
+          components: rustfmt
       - uses: Swatinem/rust-cache@v2
       - name: Format workspace
         run: cargo fmt --all
-      - name: Tests
+      - name: Test all crates and applications
         run: cargo test --workspace --all-targets
       - name: Release build
         run: cargo build --workspace --release
@@ -35,4 +35,10 @@ jobs:
           cargo run -p alphex-desktop -- --self-test
           cargo run -p alphex-server -- --self-test
           cargo run -p bloodd -- --self-test
+          cargo run -p blood-cli -- --self-test
+          cargo run -p alphex-app -- --self-test
           cargo run -p blood-browser -- --self-test
+      - name: Verify package scripts
+        run: |
+          bash -n scripts/test-alphex.sh
+          bash -n scripts/build-alphex-rootfs.sh

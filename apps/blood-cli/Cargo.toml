@@ -1,0 +1,12 @@
+[package]
+name = "blood-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "blood"
+path = "src/main.rs"
+
+[dependencies]
+blood-lang = { path = "../../crates/blood-lang" }

@@ -30,12 +30,15 @@ fi
 cd "$ROOT_DIR"
 if [[ -f "$HOME/.cargo/env" ]]; then source "$HOME/.cargo/env"; fi
 command -v cargo >/dev/null 2>&1 || fail "Rust stable missing; run with --install-deps."
+if command -v rustup >/dev/null 2>&1; then rustup component add rustfmt; fi
 cargo fmt --all
 cargo test --workspace --all-targets
 cargo build --workspace --release
 cargo run -p alphex-desktop -- --self-test
 cargo run -p alphex-server -- --self-test
 cargo run -p bloodd -- --self-test
+cargo run -p blood-cli -- --self-test
+cargo run -p alphex-app -- --self-test
 cargo run -p blood-browser -- --self-test
 if (( RUN_DOCKER )); then
   command -v docker >/dev/null 2>&1 || fail "Docker CLI unavailable."

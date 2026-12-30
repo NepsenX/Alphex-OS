@@ -1,4 +1,5 @@
-//! Blood is a declarative system-update policy language parsed by Rust.
+//! Blood is Alphex's declarative system policy language, parsed and enforced by Rust.
+pub const BLOOD_LANGUAGE_VERSION: &str = "1.0.0";
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};

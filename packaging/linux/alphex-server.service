@@ -1,0 +1,23 @@
+[Unit]
+Description=Alphex Server telemetry and workload API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/alphex-server --serve 127.0.0.1:7100
+Restart=on-failure
+RestartSec=3
+User=alphex
+Group=alphex
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/proc
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=true
+MemoryDenyWriteExecute=true
+
+[Install]
+WantedBy=multi-user.target

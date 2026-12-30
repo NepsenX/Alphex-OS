@@ -1,25 +1,45 @@
 use std::io::{self, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::time::Duration;
-use alphex_core::{Edition, VERSION, target_budget_is_valid};
-use alphex_kernel_core::{Capability, CapabilitySet, ResourceBudget};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use alphex_core::{Edition, VERSION};
+use alphex_kernel_core::{Capability, CapabilitySet};
+use alphex_linux_adi::LinuxAdiProvider;
+use alphex_upup::{AdiProvider, Observation};
+
+fn now_ms() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default()
+        .as_millis().min(u64::MAX as u128) as u64
+}
+fn number<T: std::fmt::Display>(value: Observation<T>) -> String {
+    match value { Observation::Value(v) => v.to_string(), Observation::Unknown(_) => "null".to_owned() }
+}
+fn telemetry_json(provider: &mut LinuxAdiProvider) -> Result<String, String> {
+    let frame = provider.snapshot(now_ms().max(1)).map_err(|e| e.to_string())?;
+    Ok(format!(
+        "{{\"provider\":\"linux-procfs-adi\",\"timestamp_ms\":{},\"cpu_load_permille\":{},\"memory_used_bytes\":{},\"memory_total_bytes\":{},\"storage_used_bytes\":{},\"storage_total_bytes\":{},\"gpu_load_permille\":null}}\n",
+        frame.timestamp_ms,
+        number(frame.cpu_load_permille),
+        number(frame.memory_used_bytes),
+        number(frame.memory_total_bytes),
+        number(frame.storage_used_bytes),
+        number(frame.storage_total_bytes)
+    ))
+}
 fn self_test() -> bool {
     let grants = CapabilitySet::empty().with(Capability::ReadTelemetry);
-    let envelope = ResourceBudget {
-        memory_bytes: 128 * 1024 * 1024,
-        cpu_millis: 1000,
-        storage_bytes: 200 * 1024 * 1024,
-    };
-    target_budget_is_valid() && grants.contains(Capability::ReadTelemetry)
-        && !grants.contains(Capability::UpdateSystem) && envelope.is_nonzero()
+    let mut provider = LinuxAdiProvider::default();
+    let telemetry_ok = provider.snapshot(now_ms().max(1)).is_ok();
+    grants.contains(Capability::ReadTelemetry)
+        && !grants.contains(Capability::UpdateSystem)
+        && telemetry_ok
 }
 fn send(stream: &mut TcpStream, status: &str, body: &str, content_type: &str) -> io::Result<()> {
     write!(stream,
         "HTTP/1.1 {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
         status, content_type, body.len(), body)
 }
-fn handle(mut stream: TcpStream) -> io::Result<()> {
+fn handle(mut stream: TcpStream, provider: &mut LinuxAdiProvider) -> io::Result<()> {
     stream.set_read_timeout(Some(Duration::from_secs(2)))?;
     let reader = BufReader::new(stream.try_clone()?);
     let mut bytes = Vec::new();
@@ -34,20 +54,25 @@ fn handle(mut stream: TcpStream) -> io::Result<()> {
         "/health" => send(&mut stream, "200 OK", "{\"status\":\"ok\",\"service\":\"alphex-server\"}\n", "application/json"),
         "/status" => {
             let body = format!(
-                "{{\"service\":\"alphex-server\",\"version\":\"{}\",\"edition\":\"{}\",\"kernel_bootable\":false,\"asi_runtime_available\":false}}\n",
+                "{{\"service\":\"alphex-server\",\"version\":\"{}\",\"edition\":\"{}\",\"kernel\":\"Linux\",\"kernel_managed_by_alphex\":false,\"upup_adi\":\"linux-procfs-provider\",\"ai_authority\":\"advisory-only\",\"asi_runtime_available\":false}}\n",
                 VERSION, Edition::Server.label());
             send(&mut stream, "200 OK", &body, "application/json")
         }
-        "/" => send(&mut stream, "200 OK", "Alphex Server Rust service\nGET /health\nGET /status\n", "text/plain"),
+        "/telemetry" => match telemetry_json(provider) {
+            Ok(body) => send(&mut stream, "200 OK", &body, "application/json"),
+            Err(_) => send(&mut stream, "503 Service Unavailable", "{\"error\":\"telemetry unavailable\"}\n", "application/json"),
+        },
+        "/" => send(&mut stream, "200 OK", "Alphex Server\nGET /health\nGET /status\nGET /telemetry\n", "text/plain"),
         _ => send(&mut stream, "404 Not Found", "Not found\n", "text/plain"),
     }
 }
 fn serve(address: &str) -> io::Result<()> {
     let listener = TcpListener::bind(address)?;
+    let mut provider = LinuxAdiProvider::default();
     println!("ALPHEX_SERVER_LISTENING={address}");
     for connection in listener.incoming() {
         match connection {
-            Ok(stream) => if let Err(error) = handle(stream) { eprintln!("request: {error}"); },
+            Ok(stream) => if let Err(error) = handle(stream, &mut provider) { eprintln!("request: {error}"); },
             Err(error) => eprintln!("accept: {error}"),
         }
     }
@@ -59,6 +84,8 @@ fn main() {
         None | Some("--self-test") => {
             if self_test() {
                 println!("ALPHEX_SERVER_RUST_SELF_TEST=PASS");
+                println!("kernel=Linux");
+                println!("upup_adi=procfs");
                 println!("version={VERSION}");
                 println!("profile=HEADLESS");
             } else {

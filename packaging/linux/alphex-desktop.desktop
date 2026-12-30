@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Alphex Control Center
+Comment=Alphex OS system overview and administration
+Exec=/usr/bin/alphex-desktop
+Icon=computer
+Terminal=false
+Categories=System;Settings;
+StartupNotify=true

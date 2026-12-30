@@ -1,0 +1,8 @@
+[package]
+name = "alphex-linux-adi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+alphex-upup = { path = "../alphex-upup" }

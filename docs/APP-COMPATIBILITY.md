@@ -1,45 +1,51 @@
-# Alphex Universal Application Strategy
+# Alphex application compatibility
 
-## Goal
+## Compatibility policy
 
-The user sees one App Hub and one install flow. Underneath, Alphex selects a compatible runtime for the app's original platform. "One place to install and manage applications" does not mean that every Windows, Linux, macOS and Android binary is the same binary or that every app is guaranteed to work.
+Alphex is Linux-based. Native Linux applications are the first-class platform. Other formats are routed to their own runtime where one exists. **Installable does not mean universally runnable**: runtime coverage, CPU architecture, graphics APIs, system services and the individual app all matter.
 
-## Alphex package format
+## Format matrix
 
-The planned native package format is .alx. Its manifest describes:
-
-- App identity, publisher, version and signature.
-- Architecture-specific executable assets.
-- Native Alphex, Linux, Windows, Android, macOS or portable WASM target.
-- Runtime requirement and minimum ABI version.
-- Declared filesystem, network, device and account capabilities.
-- Required dependencies and data migration.
-- Update channel, integrity hashes and uninstall/rollback metadata.
-
-The App Hub checks signatures and origin, detects the target format, presents the runtime and permission request, and only installs or runs after user approval. It never executes an unknown installer automatically.
-
-## Runtime plan
-
-| App platform | Planned runtime | Compatibility promise |
+| Format | Install / run path | Status |
 |---|---|---|
-| Alphex native .alx | Native ABI | First-class target |
-| Linux ELF | Linux syscall compatibility | Gradually expanded; per-app test matrix |
-| Windows .exe/.msi | Wine-like API translation or licensed VM | App-dependent; not universal |
-| Android .apk | Android ART/framework runtime and required system services | Hardware and framework dependent |
-| macOS .app/.dmg | Research compatibility runtime or licensed virtualization | Limited; no broad promise |
-| WASM/WASI | Sandboxed portable runtime | Only supported APIs and app classes |
+| Linux ELF | Native Linux ABI | First-class |
+| .deb | APT/dpkg | First-class on Debian-based Alphex |
+| Flatpak / Flatpakref | Flatpak | Optional runtime |
+| AppImage | Native Linux userspace | App-dependent |
+| Windows .exe / .msi | Wine | Optional; application-specific |
+| Android .apk | Waydroid / Android framework | Optional; requires supported kernel/session |
+| macOS .app / .dmg | Darling research path only | Experimental; no general GUI compatibility promise |
 
-## One App Hub behavior
+## Kernel and runtime requirements
 
-For every app, the UI displays:
+### Linux
 
-- Original platform and executable architecture.
-- Chosen runtime and whether execution is native, translated or virtualized.
-- Permission requests, especially files, microphone, camera, network and devices.
-- Compatibility status and any missing features.
-- Update source and signature status.
-- Clear uninstall and app-data deletion controls.
+The distro supplies a Linux kernel and normal Linux userspace libraries. App packages must match a supported CPU architecture and dependency set.
 
-## Isolation and AI
+### Windows
 
-Each application receives a least-privilege sandbox. The AI assistant can explain compatibility and prepare an install plan, but cannot accept permissions, disable isolation or elevate an application without human approval.
+Wine maps parts of the Windows API to Linux. It does not implement every Windows feature or guarantee all applications work. Games and applications that depend on kernel drivers, DRM, anti-cheat, unusual graphics APIs or proprietary device services may fail. Wine is optional and is not installed by the minimal image builder by default.
+
+### Android
+
+Waydroid provides an Android userspace in a container-like environment. It needs a compatible kernel with Binder support, graphics integration, namespaces and a supported compositor/session. Installing an APK does not guarantee Google Play services, DRM or hardware-specific APIs.
+
+### macOS
+
+A macOS application bundle depends on Apple frameworks, signing, system services and sometimes Apple-specific hardware or GPU interfaces. Darling is an experimental compatibility project, not a full macOS implementation. Alphex will not claim universal macOS app installation or execution. Any future support must be validated per application and must respect Apple's licensing and hardware restrictions.
+
+## Alphex App Router
+
+alphex-app install FILE chooses only a known installer route:
+- .deb via authenticated APT elevation.
+- Flatpak package/ref through Flatpak.
+- APK through Waydroid.
+- EXE/MSI through Wine.
+
+alphex-app run FILE launches a known Wine executable, AppImage or validated ELF binary. macOS bundles are rejected with an explanatory message rather than passed to an unverified runtime.
+
+The future .alx package manifest will include publisher signature, version, architecture, ABI/runtime requirement, capabilities, dependencies, integrity hash, update channel, uninstall and rollback metadata.
+
+## App Hub security
+
+The App Hub must display source, publisher, architecture, runtime, permission requests, compatibility rating and update origin. AI may explain or recommend an install plan, but it cannot accept permissions or elevate an app for the user. Sandboxing uses Linux namespaces, seccomp and cgroups where available.

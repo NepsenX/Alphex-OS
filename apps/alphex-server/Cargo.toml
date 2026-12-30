@@ -3,6 +3,9 @@ name = "alphex-server"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+
 [dependencies]
 alphex-core = { path = "../../crates/alphex-core" }
 alphex-kernel-core = { path = "../../crates/alphex-kernel-core" }
+alphex-linux-adi = { path = "../../crates/alphex-linux-adi" }
+alphex-upup = { path = "../../crates/alphex-upup" }

@@ -1,6 +1,7 @@
 #![no_std]
-//! Allocation-free policy primitives for the future privileged kernel.
-//! This crate is not a boot image and does not implement hardware scheduling.
+//! Allocation-free policy primitives shared by Alphex user-space services.
+//! This crate is not the Linux kernel, a kernel module, or a bootable kernel image.
+//! Linux remains responsible for privileged scheduling, memory and device enforcement.
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]

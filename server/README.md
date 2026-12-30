@@ -1,12 +1,10 @@
 # Alphex Server
 
-Alphex Server is the headless Rust edition. It shares the same workspace and capability/resource contracts as Desktop.
+The Server edition is a headless Rust service that runs on the Linux kernel. It exposes:
+- GET /health — liveness.
+- GET /status — edition, Linux kernel and service capability metadata.
+- GET /telemetry — ADI/UPUP CPU and memory observations from Linux procfs. Missing GPU/storage metrics are returned as null/Unknown.
 
-Run:
+The current endpoint binds to 127.0.0.1 by default. Remote access requires an authenticated API gateway and TLS; do not expose the unauthenticated preview endpoint to a public network.
 
-    cargo run -p alphex-server -- --self-test
-    cargo run -p alphex-server -- --serve 127.0.0.1:7100
-
-The service exposes GET /health and GET /status. It binds to localhost by default. Public binding must only be used behind a trusted deployment and access-control layer.
-
-This is a functional user-space service, not a bootable Server OS. Native boot, drivers, distributed orchestration, persistent state, and recovery services remain future work.
+This service is not an independent kernel or complete ASI compute scheduler. Linux remains responsible for process, memory, device and isolation enforcement.

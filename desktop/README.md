@@ -1,12 +1,7 @@
 # Alphex Desktop
 
-The Desktop edition is a native Rust application built with eframe/egui and the Glow renderer.
+The Desktop edition is the graphical operator surface for the Alphex Linux distribution. It runs as a normal Linux user-space application on top of the distribution's Xfce session base.
 
-The refreshed control surface includes a persistent navigation rail, command search, light and dark themes, overview cards, application catalogue, resource view, Blood Update Center, Blood Browser launch, and settings. It is a user-space preview, not the compositor or a session running on a booted Alphex kernel.
+The Rust control surface provides Overview, Applications & compatibility, Linux System Telemetry, Blood Update Center, Blood Browser launch and Settings. It reads the actual running kernel release and Linux memory information; CPU/memory telemetry is routed through the Linux ADI provider and UPUP validation in the shared system layer.
 
-Run:
-
-    cargo run -p alphex-desktop
-    cargo run -p alphex-desktop -- --self-test
-
-Native window management, filesystem service, hardware controls, login/session manager, package installation, and booted-kernel integration remain future milestones.
+The Desktop application is not a kernel, window manager, compositor or complete desktop session by itself. The rootfs profile currently starts Xfce/LightDM and launches this control surface at login. Full Alphex panel, shell, window manager and installer integration remain release work.

@@ -17,12 +17,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY --from=build /src/target/release/alphex-desktop /usr/local/bin/alphex-desktop
 COPY --from=build /src/target/release/alphex-server /usr/local/bin/alphex-server
 COPY --from=build /src/target/release/bloodd /usr/local/bin/bloodd
+COPY --from=build /src/target/release/blood /usr/local/bin/blood
+COPY --from=build /src/target/release/alphex-app /usr/local/bin/alphex-app
 COPY --from=build /src/target/release/blood-browser /usr/local/bin/blood-browser
 COPY config/system-update.blood /etc/alphex/system-update.blood
 COPY packaging/docker/novnc-entrypoint.sh /usr/local/bin/alphex-entrypoint
 RUN chmod 0755 /usr/local/bin/alphex-entrypoint
-LABEL org.opencontainers.image.title="Alphex Rust Desktop Foundation"
-LABEL org.opencontainers.image.description="Rust Desktop, Blood updater, and WebView preview. Shares host kernel."
+LABEL org.opencontainers.image.title="Alphex Linux Desktop Preview"
+LABEL org.opencontainers.image.description="Alphex Rust desktop preview and Blood system tools. Container shares host Linux kernel."
 LABEL org.opencontainers.image.version="1.1.0"
 EXPOSE 6080
 ENTRYPOINT ["/usr/local/bin/alphex-entrypoint"]

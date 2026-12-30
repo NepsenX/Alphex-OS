@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Blood Browser
+Comment=Alphex web browser
+Exec=/usr/bin/blood-browser --url https://www.startpage.com
+Icon=web-browser
+Terminal=false
+Categories=Network;WebBrowser;
+StartupNotify=true

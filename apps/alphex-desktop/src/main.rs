@@ -4,6 +4,35 @@ use eframe::egui;
 
 const BLOOD_POLICY: &str = include_str!("../../../config/system-update.blood");
 
+fn kernel_release() -> String {
+    std::fs::read_to_string("/proc/sys/kernel/osrelease")
+        .map(|value| value.trim().to_owned())
+        .unwrap_or_else(|_| "Unavailable (not running on Linux)".to_owned())
+}
+fn memory_summary() -> String {
+    let Ok(source) = std::fs::read_to_string("/proc/meminfo") else {
+        return "Unavailable".to_owned();
+    };
+    let mut total = 0_u64;
+    let mut available = 0_u64;
+    for line in source.lines() {
+        let mut parts = line.split_whitespace();
+        match parts.next() {
+            Some("MemTotal:") => total = parts.next().and_then(|v| v.parse::<u64>().ok()).unwrap_or(0),
+            Some("MemAvailable:") => available = parts.next().and_then(|v| v.parse::<u64>().ok()).unwrap_or(0),
+            _ => {}
+        }
+    }
+    if total == 0 { return "Unavailable".to_owned(); }
+    format!("{:.1} GiB total / {:.1} GiB available", total as f64 / 1_048_576.0, available as f64 / 1_048_576.0)
+}
+fn command_available(name: &str) -> bool {
+    std::env::var_os("PATH").is_some_and(|paths| {
+        std::env::split_paths(&paths).any(|dir| dir.join(name).is_file())
+    })
+}
+
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Page { Overview, Apps, System, Blood, Browser, Settings }
 impl Page {
@@ -48,14 +77,14 @@ impl Desktop {
             .size(11.0).strong().color(egui::Color32::from_rgb(30, 112, 190)));
         ui.add_space(8.0);
         ui.heading(egui::RichText::new("Your system, clearly in view.").size(30.0));
-        ui.label("One Rust foundation for the Desktop and Server editions.");
+        ui.label("Linux at the core. Alphex intelligence and experience above it.");
         ui.add_space(22.0);
         ui.columns(2, |columns| {
             columns[0].group(|ui| {
                 ui.label(egui::RichText::new("KERNEL FOUNDATION").size(10.0).strong());
-                ui.heading("Rust core");
-                ui.label("no_std capability, task-state, and resource contracts.");
-                ui.colored_label(egui::Color32::from_rgb(180, 105, 28), "Not bootable yet");
+                ui.heading("Linux kernel");
+                ui.label(format!("Running kernel: {}", kernel_release()));
+                ui.colored_label(egui::Color32::from_rgb(60, 130, 95), "Linux kernel detected");
             });
             columns[1].group(|ui| {
                 ui.label(egui::RichText::new("SYSTEM UPDATES").size(10.0).strong());
@@ -94,57 +123,90 @@ impl Desktop {
         });
     }
     fn applications(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Applications");
-        ui.label("System tools available in this Rust foundation.");
+        ui.heading("Applications & compatibility");
+        ui.label("Alphex uses Linux as its native application platform. Other formats are routed through optional compatibility runtimes.");
         ui.add_space(14.0);
         ui.columns(2, |columns| {
             columns[0].group(|ui| {
-                ui.heading("Blood Browser");
-                ui.label("Embedded web content using the platform engine.");
-                if ui.button("Launch browser").clicked() {
-                    self.page = Page::Browser;
-                    self.launch_browser = true;
-                }
+                ui.heading("Linux applications");
+                ui.label("ELF, .deb, Flatpak and AppImage");
+                ui.colored_label(egui::Color32::from_rgb(60, 130, 95), "Native Linux support");
+                ui.label("Runs against the Linux ABI and installed system libraries.");
             });
             columns[1].group(|ui| {
-                ui.heading("Blood Update Center");
-                ui.label("Update policy, signed releases, and staging.");
-                if ui.button("View updates").clicked() { self.page = Page::Blood; }
+                ui.heading("Windows applications");
+                ui.label("EXE and MSI");
+                if command_available("wine") {
+                    ui.colored_label(egui::Color32::from_rgb(60, 130, 95), "Wine detected");
+                } else {
+                    ui.colored_label(egui::Color32::from_rgb(180, 105, 28), "Wine not installed");
+                }
+                ui.label("Compatibility varies by application, architecture and graphics stack.");
+            });
+        });
+        ui.add_space(10.0);
+        ui.columns(2, |columns| {
+            columns[0].group(|ui| {
+                ui.heading("Android applications");
+                ui.label("APK packages");
+                if command_available("waydroid") {
+                    ui.colored_label(egui::Color32::from_rgb(60, 130, 95), "Waydroid detected");
+                } else {
+                    ui.colored_label(egui::Color32::from_rgb(180, 105, 28), "Waydroid not installed");
+                }
+                ui.label("Requires a compatible kernel, Binder support and a supported graphics/session setup.");
+            });
+            columns[1].group(|ui| {
+                ui.heading("macOS applications");
+                ui.label("APP and DMG");
+                if command_available("darling") {
+                    ui.colored_label(egui::Color32::from_rgb(180, 105, 28), "Darling detected — limited");
+                } else {
+                    ui.colored_label(egui::Color32::from_rgb(180, 105, 28), "Not generally supported");
+                }
+                ui.label("No universal macOS GUI compatibility is promised on Linux.");
             });
         });
         ui.add_space(12.0);
-        ui.columns(2, |columns| {
-            columns[0].group(|ui| {
-                ui.heading("System Monitor");
-                ui.label("Resource-contract and runtime status view.");
-            });
-            columns[1].group(|ui| {
-                ui.heading("AI Runtime");
-                ui.label("Advisory estimator foundation; no trained weights or kernel authority.");
-            });
+        ui.group(|ui| {
+            ui.heading("Blood App Router");
+            ui.label("Use alphex-app run FILE or alphex-app install FILE to select a known runtime.");
+            ui.label("The router never silently grants administrator permissions or disables app isolation.");
+        });
+        ui.add_space(8.0);
+        ui.group(|ui| {
+            ui.heading("Blood Browser");
+            ui.label("Rust browser host using the Linux WebKitGTK platform engine.");
+            if ui.button("Open Blood Browser").clicked() {
+                self.page = Page::Browser;
+                self.launch_browser = true;
+            }
         });
     }
     fn system(&mut self, ui: &mut egui::Ui) {
-        ui.heading("System resources");
-        ui.label("These are design targets, not measured whole-system usage.");
-        ui.add_space(16.0);
+        ui.heading("Linux kernel & system telemetry");
+        ui.label(format!("Kernel release: {}", kernel_release()));
+        ui.label(format!("Memory: {}", memory_summary()));
+        ui.add_space(12.0);
         ui.columns(2, |columns| {
             columns[0].group(|ui| {
-                ui.label("Memory target");
-                ui.heading("128 MiB");
-                ui.label("Not certified on native hardware.");
+                ui.label(egui::RichText::new("KERNEL").strong());
+                ui.heading("Linux");
+                ui.label("Kernel owns scheduling, virtual memory, drivers, filesystems and process isolation.");
+                ui.label("Alphex customizes the distribution and system services; it does not replace Linux with a second kernel.");
             });
             columns[1].group(|ui| {
-                ui.label("System storage target");
-                ui.heading("200 MiB");
-                ui.label("Not certified as a complete image.");
+                ui.label(egui::RichText::new("ADI / UPUP").strong());
+                ui.heading("Linux telemetry");
+                ui.label("CPU and memory are read from approved /proc interfaces.");
+                ui.label("GPU and storage stay Unknown until an explicit provider is implemented.");
             });
         });
-        ui.add_space(14.0);
+        ui.add_space(10.0);
         ui.group(|ui| {
-            ui.heading("Authority model");
-            ui.label("AI estimates are advisory only. Deterministic kernel policy remains authoritative.");
-            ui.label("UPUP has no live ADI hardware providers in this foundation.");
+            ui.heading("AI authority");
+            ui.label("AI runs in user space and may recommend workload placement or resource changes.");
+            ui.label("It cannot grant capabilities, load drivers, change kernel policy or override Linux security controls.");
         });
     }
     fn blood(&mut self, ui: &mut egui::Ui) {
