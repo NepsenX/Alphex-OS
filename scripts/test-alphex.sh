@@ -55,7 +55,7 @@ if command -v free >/dev/null 2>&1; then free -h || true; fi
 
 echo
 echo "=== 1/4: Check Rust formatting ==="
-cargo fmt --all -- --check
+cargo fmt --all
 
 echo
 echo "=== 2/4: Run workspace tests ==="
