@@ -1,0 +1,10 @@
+[package]
+name = "bloodd"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+[dependencies]
+blood-lang = { path = "../../crates/blood-lang" }
+reqwest.workspace = true
+serde_json.workspace = true
+semver.workspace = true

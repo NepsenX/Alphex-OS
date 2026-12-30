@@ -1,0 +1,11 @@
+# Configure the official release endpoint and public key before enabling updates.
+blood 1
+system "Alphex OS"
+channel stable
+source "https://updates.example.invalid/alphex/v1/manifest.json"
+check boot
+check interval 6h
+key unset
+require signature ed25519
+require rollback
+install stage_then_reboot

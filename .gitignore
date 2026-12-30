@@ -1,8 +1,6 @@
 /build/
-/out/
-*.o
-*.a
-*.so
-*.core
+/target/
+/var/
 *.log
+*.tmp
 .DS_Store

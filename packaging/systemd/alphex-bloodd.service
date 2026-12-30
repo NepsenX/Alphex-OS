@@ -1,0 +1,21 @@
+[Unit]
+Description=Alphex Blood signed update checker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+StateDirectory=alphex
+StateDirectoryMode=0750
+ExecStart=/usr/local/bin/bloodd --daemon --policy /etc/alphex/system-update.blood --state /var/lib/alphex/blood
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/alphex
+
+[Install]
+WantedBy=multi-user.target

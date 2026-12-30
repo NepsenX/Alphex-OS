@@ -1,0 +1,9 @@
+[package]
+name = "alphex-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+[dependencies]
+alphex-core = { path = "../../crates/alphex-core" }
+blood-lang = { path = "../../crates/blood-lang" }
+eframe.workspace = true

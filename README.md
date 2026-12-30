@@ -1,82 +1,77 @@
 # Alphex OS
 
-**An independent, ASI-native operating system. Two editions. One kernel.**
+One Rust system foundation. Two editions. One independent kernel architecture.
 
-Alphex is designed as the compute, memory, communication, orchestration and execution foundation for advanced autonomous intelligence. It is not a conventional consumer operating system with an AI assistant added later. ASI is the long-term engineering target, not a capability currently delivered by this repository.
+Alphex is a Rust-first, ASI-oriented operating-system project. Active system, Desktop, Server, browser, update, intelligence, and kernel-contract implementations are Rust. Python and C build dependencies have been removed from the active system path. Historical data, reports, and metrics remain as research evidence.
 
 ## Editions
 
-| Edition | Primary role |
+| Edition | Role |
 |---|---|
-| **Alphex Desktop** | Visual ASI workstation for runtime observation, experiments, simulation, diagnostics and operator inspection. |
-| **Alphex Server** | Headless execution fabric for multi-node compute, accelerator orchestration, telemetry, persistent state, checkpointing and recovery. |
+| Alphex Desktop | Visual workstation for system observation, experiments, diagnostics, application launching, and operator control. |
+| Alphex Server | Headless execution service for workloads, telemetry, and shared system APIs. |
 
-Both editions share one independent kernel, native ABI, capability model, Alphex Driver Interface (ADI), Co-Model / UPUP contracts and system services. There is no third Mobile edition.
+Both editions use one independent-kernel architecture, shared Rust contracts, capability model, ADI and UPUP boundaries, and common services. There is no Mobile edition.
 
-## Independent kernel
+## Rust architecture
 
-Alphex is not based on Debian/Ubuntu and does not boot an upstream Linux kernel. It owns its boot flow, kernel core, native ABI, scheduler, IPC, capability enforcement, ADI and system services. Selected Linux-origin source may be ported only after per-file license, provenance and portability review. Linux application compatibility is a separate user-space subsystem.
+- alphex-kernel-core: no_std capability, task-state, and resource-policy primitives.
+- alphex-core: shared edition identity and system contracts.
+- alphex-upup: typed ADI/UPUP telemetry contracts with explicit Unknown values.
+- alphex-ai: bounded advisory estimator; no trained weights or privileged authority.
+- Blood: declarative system-update language interpreted by Rust.
+- bloodd: signed manifest verification, HTTPS package download, SHA-256 validation, and staged updates.
+- Blood Browser: Rust WebView host using the platform WebKitGTK engine on Linux.
+- Alphex Desktop: refreshed native Rust control surface.
+- Alphex Server: headless Rust health/status service.
 
-The first kernel milestone is x86_64 UEFI boot in QEMU with serial diagnostics, memory-map validation, allocator, interrupts/timer, task scheduling and isolated IPC. That milestone is not complete yet.
+## Build
 
-## Co-Model / UPUP
+Install a current stable Rust toolchain. On Debian/Ubuntu, install the native GUI/WebView dependencies:
 
-**UPUP = Ultimate Processor Unit Program.** The user-defined “glass” between exposed hardware telemetry and the ASI runtime. It reads only signals provided by approved ADI drivers; normalizes CPU/GPU/NPU/memory/storage/network observations; feeds specialist estimators; and gives AARI/DSA short-lived advisory hints. The kernel remains authoritative and independently enforces permissions, ownership, quotas and safe execution.
+    sudo apt-get update
+    sudo apt-get install -y build-essential pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev libxkbcommon-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libgl1-mesa-dev
 
-UPUP is not a physical processor and cannot see unexposed internal hardware state. The current C v1 work is a data contract and validator, not a live sensor or scheduler integration. See [UPUP architecture](docs/UPUP-CO-MODEL.md).
+Then run:
 
-## ML and 1B+ data goal
+    cargo fmt --all
+    cargo test --workspace --all-targets
+    cargo build --workspace --release
 
-The earlier resource governor is a synthetic smoke-test, not a trained kernel controller. The previous 50,000-sample resource predictor did not beat the persistence baseline on most held-out metrics and was not promoted. The new research program sets a target of at least 1B unique, deduplicated, valid telemetry observations with usable labels for one prediction target. A manifest gate checks data rights, privacy, deduplication, target coverage, shard hashes and holdout evidence. A bounded-memory reference trainer is included; no 1B+ training run has been completed.
+Run Desktop:
 
-See [training program](research/upup-1b/README.md) and the [five-hour data research brief](AARI-5H-AGENT-BRIEF.md).
+    cargo run -p alphex-desktop
 
-## Current development status — read before making claims
+Run Server:
 
-- **Kernel:** architecture and roadmap defined; no bootable independent kernel implementation yet.
-- **Desktop:** SDL2 user-space shell preview; not the native compositor or a booted Alphex OS.
-- **Server:** headless profile smoke test; not a bootable Server OS.
-- **UPUP:** C v1 observation/hint contract and unit tests; no live ADI hardware providers or kernel integration yet.
-- **AARI / DSA:** research prototypes and specifications; not production autonomous kernel controllers.
-- **1B+ training:** evidence gate and single-host reference trainer; no billion-row corpus has been approved, staged or trained in this commit.
+    cargo run -p alphex-server -- --serve 127.0.0.1:7100
 
-Docker/noVNC is a UI test harness sharing the host kernel; it does not boot Alphex.
+Run Blood Browser:
 
-## Run the current verification suite
+    cargo run -p blood-browser -- --url https://www.example.com
 
-On Ubuntu / Google Cloud Shell, run:
+Validate the Blood policy:
 
-```bash
-bash scripts/test-alphex.sh --install-deps
-```
+    cargo run -p bloodd -- --check-policy
 
-To also build the Docker preview, test its constrained headless profile, and launch the browser-accessible noVNC desktop (when Docker is available):
+## Docker and noVNC
 
-```bash
-bash scripts/test-alphex.sh --docker
-```
+    bash scripts/test-alphex.sh --install-deps --docker
 
-After all checks pass, the script intentionally leaves the noVNC container running and prints its eight-character VNC password. In Cloud Shell, open **Web Preview → Change port → 6080**. Stop the preview with the exact `docker rm -f <container-name>` command printed by the script.
+Open Cloud Shell Web Preview on port 6080 after the script reports the browser interface ready. Stop it with the Docker command printed by the script. Docker shares the host kernel and does not boot Alphex.
 
-The script tests the repository's current user-space previews and research tools. Passing it does **not** mean the independent kernel is bootable or that either full OS edition is complete.
+## Honest implementation status
 
-## Build the current user-space prototypes
+| Component | Status |
+|---|---|
+| Rust workspace | Added; compilation must be confirmed by CI. |
+| Desktop | Native Rust user-space UI; not a native kernel compositor. |
+| Server | Rust HTTP health/status service; not a bootable Server OS. |
+| Blood | Policy parser, Ed25519 verification, bounded downloads, SHA-256 validation, and package staging. Sample release key is unset. |
+| Blood Browser | Rust window host with embedded platform WebView; Linux engine is WebKitGTK. Not a new browser engine. |
+| Kernel | no_std policy primitives; no bootable independent kernel yet. |
+| UPUP / ADI | Rust contracts exist, but no live hardware providers. |
+| AI | Advisory estimator only; no trained production model. |
+| 1B+ training | Future Rust research work; no billion-row training run is claimed. |
 
-Install a C compiler, Make, pkg-config, SDL2 and SDL2_ttf development headers:
-
-```bash
-make clean release
-build/alphex-desktop --window
-build/alphex-server --self-test
-make test-upup
-```
-
-For 1B+ training tooling checks:
-
-```bash
-python research/upup-1b/verify_manifest.py --self-test
-python -m pip install -r research/upup-1b/requirements.txt
-python research/upup-1b/train_streaming.py --self-test
-```
-
-See [architecture](ARCHITECTURE.md), [ASI principles](docs/ASI-OS-PRINCIPLES.md), [kernel status](kernel/README.md), [roadmap](docs/NATIVE-OS-ROADMAP.md) and [source reuse policy](docs/CODE-REUSE-POLICY.md).
+The 128 MiB RAM and 200 MiB storage numbers remain design targets, not certified whole-OS measurements. Automatic update activation remains disabled until native boot slots and rollback are implemented.

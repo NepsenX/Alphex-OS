@@ -1,68 +1,37 @@
-# Alphex OS — ASI-Native Independent Architecture
+# Alphex OS - Rust system architecture
 
-**Product rule:** exactly two editions, one independently designed kernel and shared system services.  
-**Primary target:** advanced autonomous intelligence workloads.  
-**Kernel rule:** Alphex owns its kernel and native interfaces. Linux is a selective source of reusable code and a compatibility target, not the product kernel.
+Product rule: exactly two editions, one independent kernel architecture, and one shared Rust service layer.
 
-## 1. System purpose
+## Editions
 
-Alphex provides the compute, memory, communication, orchestration, persistence and execution foundation for advanced autonomous intelligence. ASI is a long-term target; no ASI capability is claimed by the present code.
+- Desktop: visual workstation, operator controls, diagnostics, system applications, and Blood Browser.
+- Server: headless workload host, telemetry/status endpoints, and shared execution services.
 
-## 2. Two editions
+Both editions consume the same kernel architecture and system contracts. There is no Mobile edition.
 
-| Edition | Purpose |
-|---|---|
-| **Desktop** | Visual ASI workstation: runtime observation, experiments, simulation, diagnostics, development and operator inspection. |
-| **Server** | Headless execution fabric: multi-node workloads, accelerator orchestration, shared runtimes, telemetry, checkpointing and recovery. |
+## System layers
 
-Both editions share the same kernel, native ABI, capability model, ADI, UPUP contracts and core services. No Mobile edition.
+1. Boot and trusted kernel: planned x86_64 UEFI entry, memory map, page allocator, interrupt handling, scheduler, address spaces, IPC, and capability enforcement.
+2. Rust kernel core: current no_std primitives for capability, task-state, and resource policy. This crate is not a bootable image.
+3. ADI and UPUP: typed Rust telemetry contracts; absent signals remain explicitly Unknown. No live hardware providers are present.
+4. Shared services: edition metadata, Blood update coordination, and common security policy.
+5. Intelligence: bounded advisory estimators. Models may suggest resource forecasts but cannot grant privileges or override deterministic kernel policy.
+6. Applications: Desktop shell, Server service, Blood Browser, and Blood updater.
 
-## 3. Kernel architecture
+## UPUP and ADI
 
-The planned first kernel is a capability-based microkernel. The trusted core owns CPU privilege, address-space boundaries, memory management, interrupt dispatch, timers, process/thread lifecycle, scheduling, IPC and capability checks. Drivers, storage, networking, accelerator providers, telemetry, inference and high-level services run isolated in user mode where practical.
+UPUP (Ultimate Processor Unit Program) is the observation and coordination plane between approved ADI providers and the intelligence runtime. It may consume only telemetry explicitly exposed by trusted providers. Missing measurements remain UNKNOWN. UPUP cannot inspect unexposed registers, change firmware, load drivers, or grant capabilities.
 
-```text
-UEFI / firmware
-  -> Alphex boot manager
-  -> independent Alphex kernel
-       CPU scheduling / virtual memory / interrupts / IPC / capabilities
-  -> native user-mode services
-       ADI device providers / UPUP / AARI / DSA / storage / network
-  -> Alphex Desktop OR Alphex Server
-```
+## Blood update chain
 
-First bring-up target: x86_64 UEFI in QEMU. Initial vertical slice: serial diagnostics, boot memory-map validation, physical page allocator, virtual memory, IDT/interrupts, timer, task scheduler, isolated tasks and capability-checked IPC.
+Blood policy -> HTTPS manifest -> Ed25519 signature check -> bounded package download -> SHA-256 check -> staged package -> boot-slot activation after rollback checks.
 
-## 4. Co-Model / UPUP
+The updater fails closed when the release key is missing, the manifest is unsigned, a URL is not HTTPS, a package is oversized, or the digest differs. Staging exists; native boot-slot activation does not. Automatic activation must wait for a real boot manager, A/B slots, and tested rollback.
 
-UPUP (Ultimate Processor Unit Program) is the hardware-observation and orchestration plane — the “glass” between hardware signals exposed through ADI and the ASI runtime. It normalizes telemetry and runs user-mode specialist estimators. AARI coordinates estimates and DSA proposes bounded workload segments/checkpoints. The kernel independently validates freshness, provenance, ownership, quotas and policy before any effect.
+## Browser boundary
 
-UPUP is not a CPU or a privileged kernel controller. It cannot inspect unavailable registers, change firmware, load drivers or grant capabilities. Missing measurements remain UNKNOWN.
+Blood Browser is written in Rust and hosts the platform WebView. Linux uses WebKitGTK through Wry. The rendering engine is a platform dependency, not Alphex-owned browser-engine code.
 
-## 5. ML architecture
+## Current status
 
-Use multiple measurable specialists, not one opaque kernel brain:
-
-- CPU demand and scheduling-latency forecast.
-- memory working-set / bandwidth / NUMA pressure forecast.
-- GPU/NPU utilization, queue and accelerator-memory forecast.
-- storage/network throughput and contention forecast.
-- thermal, power and hardware-health anomaly estimates.
-
-AARI coordinates; DSA-1 audits telemetry and model outputs; DSA-2 plans bounded work segments and checks results. Every specialist must beat a declared baseline on grouped, temporal validation and test sets. Models only issue advisory hints.
-
-## 6. Linux source reuse
-
-Alphex is neither an upstream Linux kernel nor a Linux distribution. Linux-origin files may be ported selectively after source-file SPDX/license, dependency, provenance and portability review. Linux in-kernel drivers depend on Linux-specific internal interfaces and must be adapted to ADI. A separate Linux user-space compatibility layer is distinct from kernel source reuse.
-
-## 7. ASI workload governance
-
-Each workload has explicit CPU, memory, accelerator, storage, network and time envelopes. The execution lifecycle is:
-
-`Intent -> Plan -> Capability check -> Resource estimate -> Kernel policy validation -> Bounded execution -> Verification -> Audit -> Checkpoint / rollback`
-
-Normal work may proceed only within previously granted capability and quota boundaries. Changes to boot, kernel, identity, encryption, security policy or other privileged system state require explicit authorized operator approval.
-
-## 8. Actual implementation status
-
-The repository currently contains a user-space SDL2 Desktop shell preview, a Server-profile smoke test, research-only AARI/DSA components and UPUP v1 validators. No independent kernel boot, ADI drivers, live UPUP inference, full OS editions or 1B+ model training are complete.
+The active executable implementation is Rust. Desktop and Server are user-space applications. The independent kernel has not yet booted on hardware or in QEMU. No ASI runtime or production-trained model is claimed.

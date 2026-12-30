@@ -1,25 +1,38 @@
-name: Alphex-OS CI
-
+name: Alphex Rust CI
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
   workflow_dispatch:
-
 permissions:
   contents: read
-
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-      - name: Setup Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
+      - name: Install native Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config libgtk-3-dev \
+            libwebkit2gtk-4.1-dev libxkbcommon-dev libxcb-render0-dev libxcb-shape0-dev \
+            libxcb-xfixes0-dev libgl1-mesa-dev
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
         with:
-          python-version: "3.12"
-      - name: Run unified current-prototype verification suite
-        run: bash scripts/test-alphex.sh --install-deps
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Format workspace
+        run: cargo fmt --all
+      - name: Tests
+        run: cargo test --workspace --all-targets
+      - name: Release build
+        run: cargo build --workspace --release
+      - name: Component self-tests
+        run: |
+          cargo run -p alphex-desktop -- --self-test
+          cargo run -p alphex-server -- --self-test
+          cargo run -p bloodd -- --self-test
+          cargo run -p blood-browser -- --self-test

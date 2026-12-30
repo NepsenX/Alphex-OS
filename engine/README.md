@@ -1,10 +1,7 @@
-# Alphex execution and intelligence engines
+# Rust intelligence foundation
 
-The `engine/` directory contains user-space research and runtime contracts, not the privileged kernel.
+The active Rust intelligence primitive is in crates/alphex-ai. It provides a small bounded online estimator whose output authority is AdvisoryOnly. It converts only validated ADI observations; Unknown telemetry is not silently converted into zero. No trained production model weights are included.
 
-- `alphex_ml_governor.c` is a synthetic smoke-test demonstration, not a trained kernel controller.
-- `alphex_stream.c` and `alphex_stream.py` are bounded streaming demonstrations.
-- `co_model_scene.c` generates deterministic display geometry for the 2D preview; it is not UPUP or a hardware sensor.
-- `upup/` defines the versioned Co-Model / UPUP observation and advisory-hint contract.
+UPUP and ADI are represented by typed Rust contracts in crates/alphex-upup. Live device telemetry providers are not present, and the model cannot inspect hidden hardware signals or make privileged decisions.
 
-UPUP must run as a non-privileged observation/orchestration service. The kernel revalidates every hint. ML never grants permissions, writes processor control registers, changes firmware or bypasses quotas. See `docs/UPUP-CO-MODEL.md` and `research/upup-1b/`.
+The earlier Python research trainers are retired from the active build. Historical metrics and dataset notes remain in research/. A rights-reviewed Rust-native large-scale training pipeline is still future work; no billion-row training run is claimed.

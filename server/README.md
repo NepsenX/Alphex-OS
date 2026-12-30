@@ -1,27 +1,12 @@
-# Alphex Server OS 1.0 Foundation
+# Alphex Server
 
-Alphex Server OS is the headless edition of Alphex. It shares the portable core with Desktop OS and selects the server operating profile instead of the visual desktop profile.
+Alphex Server is the headless Rust edition. It shares the same workspace and capability/resource contracts as Desktop.
 
-## Current state
+Run:
 
-The current executable is a profile and resource-contract smoke test. It is not a running daemon, complete server user space, browser runtime or bootable native Server OS.
+    cargo run -p alphex-server -- --self-test
+    cargo run -p alphex-server -- --serve 127.0.0.1:7100
 
-    make build/alphex-server
-    build/alphex-server --self-test
-    build/alphex-server --version
+The service exposes GET /health and GET /status. It binds to localhost by default. Public binding must only be used behind a trusted deployment and access-control layer.
 
-## Deployment targets
-
-1. Native Server OS: boots a Linux kernel and a headless root filesystem on supported server hardware. The bootable image is not implemented yet.
-2. Browser-hosted Server Runtime: the intended compatible core is compiled to WebAssembly and executed by the Service Worker on PC and mobile browsers. The implementation is not present yet and must respect browser lifecycle, storage and networking restrictions.
-
-There is no separate Mobile OS edition. Browser support is a deployment mode of Server OS.
-
-## Resource design targets
-
-- 128 MiB RAM target for the constrained system profile.
-- 200 MiB persistent native system-image target.
-- No required GPU.
-- Browser execution must checkpoint state and recover after Service Worker termination.
-
-These are targets, not certified whole-OS measurements.
+This is a functional user-space service, not a bootable Server OS. Native boot, drivers, distributed orchestration, persistent state, and recovery services remain future work.
