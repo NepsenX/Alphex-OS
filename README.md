@@ -42,6 +42,22 @@ See [training program](research/upup-1b/README.md) and the [five-hour data resea
 
 Docker/noVNC is a UI test harness sharing the host kernel; it does not boot Alphex.
 
+## Run the current verification suite
+
+On Ubuntu / Google Cloud Shell, run:
+
+```bash
+bash scripts/test-alphex.sh --install-deps
+```
+
+To also build the Docker preview, test its constrained headless profile, and probe the noVNC endpoint (when Docker is available):
+
+```bash
+bash scripts/test-alphex.sh --docker
+```
+
+The script tests the repository's current user-space previews and research tools. Passing it does **not** mean the independent kernel is bootable or that either full OS edition is complete.
+
 ## Build the current user-space prototypes
 
 Install a C compiler, Make, pkg-config, SDL2 and SDL2_ttf development headers:
