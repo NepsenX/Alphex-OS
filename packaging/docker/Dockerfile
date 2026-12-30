@@ -4,7 +4,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
        ca-certificates dbus-x11 fonts-dejavu-core openssl \
-       libgtk-3-0 libwebkit2gtk-4.1-0 libxkbcommon0 libxcb1 \
+       libgtk-3-0 libwebkit2gtk-4.1-0 libxkbcommon0 libxkbcommon-x11-0 libxcb1 \
        libgl1 libgl1-mesa-dri \
        xvfb x11vnc novnc websockify x11-utils \
     && rm -rf /var/lib/apt/lists/*
