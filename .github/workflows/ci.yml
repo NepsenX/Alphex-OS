@@ -24,20 +24,20 @@ jobs:
         with:
           components: rustfmt
       - uses: Swatinem/rust-cache@v2
-      - name: Format workspace
-        run: cargo fmt --all
+      - name: Check formatting
+        run: cargo fmt --all -- --check
       - name: Test all crates and applications
         run: cargo test --workspace --all-targets
-      - name: Release build
+      - name: Build optimized release binaries
         run: cargo build --workspace --release
-      - name: Component self-tests
+      - name: Test the prebuilt release binaries
         run: |
-          cargo run -p alphex-desktop -- --self-test
-          cargo run -p alphex-server -- --self-test
-          cargo run -p bloodd -- --self-test
-          cargo run -p blood-cli -- --self-test
-          cargo run -p alphex-app -- --self-test
-          cargo run -p blood-browser -- --self-test
+          ./target/release/alphex-desktop --self-test
+          ./target/release/alphex-server --self-test
+          ./target/release/bloodd --self-test
+          ./target/release/blood --self-test
+          ./target/release/alphex-app --self-test
+          ./target/release/blood-browser --self-test
       - name: Verify package scripts
         run: |
           bash -n scripts/test-alphex.sh
