@@ -1,0 +1,20 @@
+# Only include the prebuilt release executables and runtime assets.
+**
+!target
+!target/
+!target/release
+!target/release/
+!target/release/alphex-desktop
+!target/release/alphex-server
+!target/release/bloodd
+!target/release/blood
+!target/release/alphex-app
+!target/release/blood-browser
+!config
+!config/
+!config/system-update.blood
+!packaging
+!packaging/
+!packaging/docker
+!packaging/docker/
+!packaging/docker/novnc-entrypoint.sh
