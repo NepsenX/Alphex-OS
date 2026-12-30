@@ -1,15 +1,15 @@
 use std::path::Path;
-use std::process::{Command, ExitCode};
+use std::process::Command;
 
 fn find_on_path(program: &str) -> bool {
     std::env::var_os("PATH").is_some_and(|paths| {
         std::env::split_paths(&paths).any(|directory| directory.join(program).is_file())
     })
 }
-fn run(program: &str, args: &[&std::ffi::OsStr]) -> Result<ExitCode, String> {
+fn run(program: &str, args: &[&std::ffi::OsStr]) -> Result<i32, String> {
     let status = Command::new(program).args(args).status()
         .map_err(|error| format!("could not start {program}: {error}"))?;
-    Ok(ExitCode::from(status.code().unwrap_or(1).clamp(0, 255) as u8))
+    Ok(status.code().unwrap_or(1).clamp(0, 255))
 }
 fn extension(path: &Path) -> String {
     path.extension().and_then(|value| value.to_str()).unwrap_or("").to_ascii_lowercase()
@@ -96,7 +96,7 @@ fn main() {
         _ => Err("operation must be install or run".into()),
     };
     match result {
-        Ok(code) => std::process::exit(code.code().unwrap_or(0)),
+        Ok(code) => std::process::exit(code),
         Err(error) => { eprintln!("Alphex App Router: {error}"); std::process::exit(1); }
     }
 }
