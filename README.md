@@ -4,293 +4,113 @@
 
 <img src="https://content.nepsenx.us.ci/public/alphex-os-logo.png" alt="Alphex-OS Logo" width="112" />
 
-# Alphex-OS
+# Alphex OS
 
-### Alphex OS 1.0 Foundation — one core, two editions, CPU-first design
+### An independent operating system. Two editions. Human-first intelligence.
 
-**Desktop is visual. Server is headless. Both share the same Alphex core.**
+**Desktop is visual. Server is headless. Both use the independently designed Alphex Kernel.**
 
-[![Version](https://img.shields.io/badge/Version-1.0.0--foundation-2563EB?style=for-the-badge)](VERSION)
-[![Renderer](https://img.shields.io/badge/Renderer-CPU%20Software-0F766E?style=for-the-badge)](desktop/README.md)
-[![Architecture](https://img.shields.io/badge/Architecture-Two%20OS%20Editions-7C3AED?style=for-the-badge)](ARCHITECTURE.md)
+[![Kernel](https://img.shields.io/badge/Kernel-Alphex%20Kernel-2563EB?style=for-the-badge)](kernel/README.md)
+[![Editions](https://img.shields.io/badge/OS%20Editions-Desktop%20%2B%20Server-0F766E?style=for-the-badge)](ARCHITECTURE.md)
+[![Stage](https://img.shields.io/badge/Stage-Independent%20Kernel%20Bring--up-8B5CF6?style=for-the-badge)](docs/NATIVE-OS-ROADMAP.md)
 
 </div>
 
 ---
 
 > [!IMPORTANT]
-> **Release honesty:** 1.0 Foundation is a buildable CPU-only 2D desktop-shell, Co-Model renderer and headless-profile prototype. It is not yet a complete bootable Linux distribution. The repository does not yet provide a production kernel, complete root filesystem, native installer, hardware driver matrix or a fully implemented Server OS. Docker tests the Desktop user space while sharing the host kernel; it does not boot Alphex as a separate operating system.
+> **Development status:** Alphex is an independent-OS project. The current repository contains an SDL2 desktop-shell prototype, a headless profile smoke-test and the initial independent-kernel architecture. The independent kernel is not bootable yet. Do not treat the existing Docker/noVNC preview as a booted OS and do not install any experimental artifact on a machine containing important data.
 
-## 1. The two Alphex OS editions
+## What Alphex is
 
-Alphex has exactly two OS editions. Mobile and browser support are deployment targets, not extra editions.
+Alphex is not intended to be a Debian/Ubuntu distribution or a Linux-kernel rebrand. Its goal is an independent operating system with its own kernel, boot flow, native system ABI, service model, application packaging and two distinct user experiences.
 
-| Edition | Experience | Main use |
+Linux source is a potential source of carefully selected reusable code, and Linux user-space compatibility is a target. The product kernel is not an upstream Linux kernel or a Linux fork. Each imported source file must pass license and portability review.
+
+| Edition | Experience | Main purpose |
 |---|---|---|
-| **Alphex Desktop OS** | Visual desktop, windows, software-rendered graphics and applications | PC / laptop |
-| **Alphex Server OS** | Invisible / headless system services, task scheduling and administration | Physical server and supported browser runtime |
+| **Alphex Desktop OS** | A graphical, adaptive environment with windows, app hub, creative tools, development tools and assistive services | PC and laptop |
+| **Alphex Server OS** | A headless system with secure administration, storage, networking, observability, workloads and recovery | Servers and headless devices |
 
-Both editions share AARI, DSA, security policy, task management, storage contracts and portable system logic.
+Both editions share one Alphex Kernel and common system services. Desktop starts the visual shell; Server starts the headless service profile. Browser support is a deployment/runtime target, not a third OS edition.
 
-### Deployment map
+## The independent kernel
 
-| Device / environment | Alphex edition | Execution |
-|---|---|---|
-| PC / laptop boot | Desktop OS | Native Linux kernel + visual desktop profile |
-| Physical server boot | Server OS | Native Linux kernel + headless profile |
-| PC browser | Server OS | Service Worker-hosted WebAssembly runtime |
-| Android / iOS browser | Server OS | Same Service Worker-hosted runtime, within browser limits |
+The planned Alphex Kernel uses a small, capability-based kernel core. It owns CPU scheduling, virtual memory, interrupts, timers, process isolation, IPC and capability enforcement. Filesystems, networking, drivers and higher-level services are moved to isolated user-mode services where practical.
 
-There is no separate Mobile OS edition. The browser deployment is a constrained runtime of the Server edition.
+The first target is x86_64 UEFI in QEMU. The first boot milestone is intentionally small: boot, serial output, memory-map validation, page allocator, interrupt/timer handling, task scheduling and capability-checked IPC.
 
-## 2. Alphex 1.0 resource and graphics contract
+Read [Alphex Kernel](kernel/README.md) and the [native architecture](ARCHITECTURE.md).
 
-| Target | 1.0 design target | Meaning |
-|---|---:|---|
-| RAM | 128 MiB | Constrained system/runtime profile target; native image must be measured before claiming compliance |
-| ROM / persistent system storage | 200 MiB | Target budget for native system image and required persistent system files |
-| GPU | None | CPU software rendering only |
-| Rendering | 1–160 FPS | 160 FPS is the upper frame-rate cap; at least 1 FPS is a device acceptance target, not a guarantee |
-| Graphics path | 3D points → 2D projection | CPU calculates/receives 3D dots, projects them to 2D pixels and renders a 2D surface |
+## Reusing Linux source without becoming a Linux distribution
 
-The 1/160-second frame budget is 6.25 ms. The renderer caps output at 160 FPS; it cannot promise 160 FPS on every CPU, resolution or browser. It measures actual performance. A target device passes the minimum rendering gate only when its measured workload sustains at least 1 FPS.
+Linux kernel code is not public-domain code. The kernel is GPL-2.0-only with an explicit syscall exception, and imported files must preserve their applicable licenses and notices. Linux's kernel-internal driver interfaces are not a stable external API, so Linux drivers cannot simply be dropped into a different kernel.
 
-The initial Co-Model scene provider is a deterministic test source, not a trained 3D model. The point-projection interface is ready for a future Co-Model point stream. No GPU API is used by the Desktop preview.
+Alphex will define its own Alphex Driver Interface (ADI). Selected portable algorithms, libraries and components may be adapted after review. Linux user-space applications will be supported through a separate Linux ELF/syscall compatibility layer, expanded gradually with conformance tests.
 
-**Important budget distinction:** the 128 MiB and 200 MiB figures are acceptance targets for the intended Alphex system profile and image. They are not yet demonstrated for a complete native OS. The Docker test image contains host-side runtime dependencies and is not the native ROM-size proof.
+See [Source Reuse and Licensing](docs/CODE-REUSE-POLICY.md).
 
-## 3. Current 1.0 Foundation implementation
+## One app hub, multiple runtimes
 
-| Component | Current implementation | Status |
-|---|---|---|
-| Shared resource contract | 128 MiB RAM, 200 MiB storage, 1–160 FPS, GPU disabled | Implemented as constants/tests |
-| 3D-to-2D projection | CPU perspective point projector | Implemented |
-| Co-Model scene input | Deterministic 192-point test provider | Demo only; not trained Co-Model |
-| Desktop visual preview | SDL2 software renderer, no GPU required | Implemented |
-| Headless Server profile | Version and budget self-test executable | Prototype only; not a native Server OS |
-| Docker + noVNC preview | CPU-only SDL renderer; optional browser-based view through Xvfb, x11vnc and websockify | Build/test target; display stack is a separate test harness |
-| Native Linux kernel | Upstream Linux configuration fragments and bounded build blueprint | Not a complete OS image |
-| Browser SW runtime | Planned portable WASM host and offline state design | Not implemented yet |
+The planned Alphex App Hub presents one install/manage experience while choosing the correct runtime for each application format:
 
-## 4. Repository structure
+- Native Alphex .alx applications.
+- Linux ELF applications through the Linux compatibility subsystem.
+- Windows applications through a Wine-like compatibility runtime or a guest VM.
+- Android applications through an Android framework/runtime environment.
+- macOS applications through limited research compatibility or a properly licensed guest environment on supported hardware.
+- Portable WebAssembly/WASI applications.
 
-### Existing foundation source paths
+This does not mean every app will work. Every runtime has platform, architecture, API, licensing and device limitations. The App Hub must disclose whether an app is native, translated or virtualized and which permissions it receives.
 
-These are the code paths introduced or already present in the foundation branch:
+See [Universal Application Strategy](docs/APP-COMPATIBILITY.md).
 
-~~~text
-Alphex-OS/
-├── core/
-│   ├── include/alphex/
-│   │   ├── limits.h
-│   │   └── point_projector.h
-│   └── src/point_projector.c
-├── engine/
-│   ├── co_model_scene.h
-│   ├── co_model_scene.c
-│   ├── alphex_ml_governor.c
-│   ├── alphex_stream.c
-│   └── alphex_stream.py
-├── desktop/src/
-│   ├── main.c
-│   ├── shell.c
-│   └── shell.h
-├── server/src/main.c
-├── tests/
-│   ├── test_core.c
-│   └── test_projection.c
-├── packaging/docker/
-│   ├── Dockerfile
-│   ├── .dockerignore
-│   ├── novnc-entrypoint.sh
-│   └── README.md
-├── kernel/
-│   ├── configs/
-│   ├── scripts/build-alphex-kernel.sh
-│   └── README.md
-├── research/aari-intelligence/
-├── .github/workflows/alphex-os-1.0.yml
-├── config/alphex-1.0-profile.json
-├── Makefile
-└── VERSION
-~~~
+## Human + AI direction
 
-### Target architecture as implementation grows
+Alphex aims for powerful AI assistance without taking control away from people. A capable agent may prepare and explain a plan, but the operating system's deterministic permission model remains authoritative.
 
-This is the intended complete layout. Entries not present in the existing source list above are planned, not existing code.
+The action lifecycle is:
 
-~~~text
-Alphex-OS/
-├── core/                         # Portable OS core shared by both editions
-│   ├── include/alphex/
-│   ├── src/
-│   │   ├── aari/
-│   │   ├── dsa/
-│   │   ├── security/
-│   │   ├── services/
-│   │   └── common/
-│   ├── contracts/
-│   └── tests/
-├── kernel/                       # Native Linux kernel
-│   ├── configs/x86_64/
-│   ├── configs/arm64/
-│   ├── patches/
-│   └── scripts/
-├── boot/                         # Bootloader, UEFI, initramfs, recovery
-├── rootfs/
-│   ├── common/
-│   ├── desktop/
-│   └── server/
-├── desktop/                      # Edition 1: visible desktop experience
-│   ├── shell/
-│   ├── window-manager/
-│   ├── settings/
-│   ├── display/
-│   └── applications/
-├── server/                       # Edition 2: invisible/headless services
-│   ├── profile/
-│   ├── init/
-│   ├── service-manager/
-│   ├── services/
-│   ├── administration/
-│   └── cli/
-├── platform/
-│   ├── native-linux/             # Native hardware and OS adapters
-│   └── browser-sw/               # Browser deployment of Server OS
-│       ├── register-sw.js        # Initial registration bootstrap
-│       ├── sw.js                 # Service Worker execution host
-│       ├── runtime/
-│       │   ├── wasm-loader.js
-│       │   ├── host-bridge.js
-│       │   ├── request-router.js
-│       │   └── lifecycle.js
-│       ├── wasm/
-│       ├── storage/
-│       ├── offline/
-│       └── config/
-├── build/
-│   ├── native/
-│   ├── browser/
-│   └── toolchains/
-├── packaging/
-│   ├── desktop/
-│   ├── server/
-│   ├── browser/
-│   └── docker/
-├── tests/
-│   ├── core/
-│   ├── native-desktop/
-│   ├── native-server/
-│   └── browser-sw/
-├── docs/
-│   ├── architecture/
-│   ├── desktop-os/
-│   ├── server-os/
-│   ├── browser-runtime/
-│   ├── security/
-│   └── hardware-support/
-└── .github/workflows/
-~~~
+**Intent → Plan → Permission preview → Human approval → Sandboxed action → Verification → Audit → Rollback or completion.**
 
-### Browser-only Server Runtime
+ASI is a long-term research aspiration, not a current product capability. No AI agent gets automatic administrator authority. Core OS usage must remain available without AI, an account, a subscription or an internet connection.
 
-Mobile and PC browsers use the same Server edition runtime. The intended design executes compatible WebAssembly code directly from the Service Worker; it does not add a Dedicated Worker, Docker Engine or remote VPS.
+See [Human + AI Operating Principles](docs/AI-HUMAN-PRINCIPLES.md).
 
-A Service Worker is event-driven and can be terminated while idle. Therefore the browser runtime must persist state in IndexedDB/Cache Storage and recover after restart. It cannot boot the native Linux kernel, bind arbitrary TCP/UDP ports or guarantee 24/7 background execution.
+## Current repository status
 
-## 5. Build and test the Desktop preview with Docker
+| Component | Status |
+|---|---|
+| Independent Alphex Kernel | Architecture defined; implementation/boot validation pending |
+| Native boot manager | Design stage |
+| Native ABI | Contract design stage |
+| Linux app compatibility | Design stage; not implemented |
+| Windows/Android/macOS runtimes | Compatibility strategy only; not implemented |
+| Desktop SDL2 shell | User-space prototype; not the final native compositor |
+| Server executable | Profile smoke-test; not a full Server OS |
+| App Hub | Specification; not implemented |
+| AI permission broker | Policy specification; not implemented |
+| Bootable Alphex Desktop/Server image | Not available yet |
 
-Docker is the quickest way to test the current Desktop user-space preview on an existing Linux machine. It shares the host kernel; it is not an OS installer or bootable VM.
+The previous Debian/Linux-kernel build experiment has been moved under research/linux-kernel-reference/ so it cannot be mistaken for the Alphex product kernel.
 
-### Build
+## Build and test the current preview
 
-    docker build -f packaging/docker/Dockerfile -t alphex-desktop:1.0 .
-
-### Run CPU-only self-tests
-
-    docker run --rm --memory=128m --memory-swap=128m alphex-desktop:1.0 --self-test
-    docker run --rm --memory=128m --memory-swap=128m alphex-desktop:1.0 --benchmark 2
-
-Expected output contains:
-
-- ALPHEX_DESKTOP_SELF_TEST=PASS
-- renderer=SDL2_SOFTWARE_CPU
-- gpu_required=0
-- projected_points greater than zero
-- version=1.0.0-foundation
-
-### Open the visual preview in your browser with noVNC
-
-    docker run --rm -d --name alphex-novnc ^
-      --memory=512m --memory-swap=512m ^
-      -p 127.0.0.1:6080:6080 ^
-      -e VNC_PASSWORD=AlpxVNC1 ^
-      alphex-desktop:1.0 --novnc
-
-Replace the example password with your own eight-character password. The carets are Windows PowerShell line continuations; use backslashes on Linux/macOS.
-
-Open:
-
-    http://127.0.0.1:6080/vnc.html?autoconnect=true&host=127.0.0.1&port=6080&path=websockify
-
-Enter the VNC password when prompted. Stop it with `docker stop alphex-novnc`.
-
-The host port is bound to 127.0.0.1 for local testing only. Do not expose it publicly. The 512 MiB limit is for the Xvfb/noVNC display harness, not evidence that the whole OS fits the 128 MiB target.
-
-More details: [Docker + noVNC preview guide](packaging/docker/README.md).
-
-## 6. Build and test without Docker
-
-Requirements: GCC/Clang, Make, pkg-config, SDL2, SDL2_ttf and DejaVu Sans fonts.
+The current SDL2 desktop shell is still useful for UI development. It is not the independent OS boot process.
 
     make clean release
+    build/alphex-desktop --shell-self-test
+    build/alphex-desktop --window
 
-The build runs:
-- Core resource-budget tests.
-- 3D-to-2D projection tests, including invalid and clipped points.
-- SDL in-memory CPU software-renderer smoke test.
-- 2D desktop-shell render smoke test.
-- Timed CPU renderer benchmark with a 160 FPS cap and measured throughput.
-- Headless Server profile budget self-test.
+The Docker/noVNC harness displays that user-space shell inside a container which shares the host kernel. It is a UI test tool only. See [Docker preview guide](packaging/docker/README.md).
 
-Build outputs are placed under build/.
+## Roadmap
 
-## 7. Kernel and native boot status
+- [Independent OS roadmap](docs/NATIVE-OS-ROADMAP.md)
+- [Unified architecture](ARCHITECTURE.md)
+- [Kernel architecture](kernel/README.md)
+- [Linux code reuse policy](docs/CODE-REUSE-POLICY.md)
+- [Universal application compatibility](docs/APP-COMPATIBILITY.md)
+- [Human + AI principles](docs/AI-HUMAN-PRINCIPLES.md)
 
-The kernel directory contains modular Linux configuration candidates and a controlled build script. It does not yet produce a complete bootable Alphex Desktop or Server image.
-
-The kernel build blueprint defaults to two parallel jobs and supports an explicit bounded setting:
-
-    ./kernel/scripts/build-alphex-kernel.sh --dry-run
-    ./kernel/scripts/build-alphex-kernel.sh --source ./linux-lts --jobs 2
-
-A complete native release still needs a pinned Linux revision, validated architecture-specific configuration, bootloader, initramfs, root filesystem, package/update mechanism, recovery image and real hardware testing.
-
-## 8. Development roadmap
-
-1. **Foundation:** shared contracts, CPU point projection, software renderer, headless profile smoke test and Docker preview.
-2. **Native Desktop OS:** pinned kernel, bootloader, rootfs, desktop shell, input/display drivers and recovery.
-3. **Native Server OS:** the same core with headless init, service manager, storage, networking and secure administration.
-4. **AARI integration:** telemetry, DSA-1 analysis, DSA-2 scheduling, policy gate, audit and checkpoint recovery.
-5. **Co-Model integration:** replace the deterministic scene provider with a validated Co-Model dot/scene stream; measure CPU and memory costs.
-6. **Browser Server Runtime:** compile portable Server core to WebAssembly and execute from Service Worker; implement offline preparation and restart-safe storage.
-7. **Hardware/browser validation:** benchmark memory, disk, FPS, latency, restart behavior and compatibility on actual PC, server and mobile devices.
-8. **Release hardening:** signed native images, updates, security review, reproducible builds and rollback.
-
-## 9. Performance and release honesty
-
-- **160 FPS** is a renderer cap and 6.25 ms frame-time target, not a universal guarantee.
-- **1 FPS** is the minimum measured acceptance target for a specific scene/device combination.
-- Software rendering moves the 3D-to-2D projection and pixel work to the CPU; it does not make complex 3D workloads free.
-- AARI's 128 MiB core target does not mean arbitrary AI models, compilers, games or every OS process fit inside 128 MiB.
-- The current Co-Model scene source is deterministic demo geometry, not a trained model.
-- Docker self-tests do not prove bootability, native driver compatibility, system-wide RAM compliance or that Alphex is better than Windows or every Linux distribution.
-- Publish measured results per device and workload. Do not claim universal superiority without reproducible independent benchmarks.
-
-## Maintainer
-
-Created and maintained by [@NepsenX](https://github.com/NepsenX).
-
----
-
-**Alphex OS 1.0 Foundation — two editions, one shared core, CPU-first rendering, measurable resource limits.**
+**Alphex OS — built around people, with intelligence under human control.**

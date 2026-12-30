@@ -1,152 +1,192 @@
-# Alphex OS 1.0 — Unified Architecture
+# Alphex OS — Independent Architecture
 
-**Status:** 1.0 Foundation implementation and native OS specification.  
-**Product rule:** exactly two OS editions, one shared core, multiple deployment targets.  
-**Edition distinction:** Desktop is visual; Server is headless/invisible.
-
----
+**Product rule:** exactly two editions, one independently designed kernel and shared core services.  
+**Edition distinction:** Desktop is visual; Server is headless.  
+**Kernel rule:** Linux is a source of selectively reusable code and an application-compatibility target, not the product kernel.
 
 ## 1. Product definition
 
-Alphex has exactly two operating-system editions:
+Alphex is intended to be an independent operating system, not a Debian/Ubuntu distribution and not an upstream Linux kernel with a new logo.
 
-1. **Alphex Desktop OS** — the visual edition, with a desktop shell, windows, applications and user interaction.
-2. **Alphex Server OS** — the headless edition, with background services, administration, storage, networking and workload execution.
+The project will implement its own:
 
-Both editions share the portable Alphex core: AARI, 2DSA, deterministic policy, task lifecycle, security, audit and common service contracts. The profiles differ in which system services and presentation components they start.
+- Kernel core and boot flow.
+- Native syscall/application ABI.
+- Process, memory, scheduling and IPC policy.
+- Driver model and device service contracts.
+- System services, security model and service manager.
+- Desktop shell/compositor and headless Server profile.
+- Application package manager and compatibility manager.
 
-Mobile is not a third OS edition. A mobile browser runs the same constrained Server Edition browser runtime as a PC browser.
+Selected Linux-origin code may be reused only after a source and license audit. A separate Linux compatibility subsystem will allow a growing set of Linux applications to run without making the Alphex kernel a Linux kernel.
 
-## 2. Deployment targets
+## 2. Exactly two editions
 
-| Target | Edition | Execution |
+| Edition | Boot target | Primary user experience |
 |---|---|---|
-| PC / laptop boot | Desktop OS | Native Linux kernel + visual profile |
-| Physical server boot | Server OS | Native Linux kernel + headless profile |
-| PC browser | Server OS | Service Worker-hosted WebAssembly-compatible runtime |
-| Android / iOS browser | Server OS | Same browser-hosted runtime, within browser limits |
+| **Alphex Desktop OS** | graphical session | Human-first desktop, apps, settings, creative/development tools and optional AI assistance |
+| **Alphex Server OS** | headless services | Remote administration, networking, storage, workloads, monitoring, backup and recovery |
 
-A browser deployment is not an unrestricted native Server OS. A Service Worker cannot boot the Linux kernel, bind arbitrary TCP/UDP ports, access unrestricted hardware, or guarantee 24/7 execution. Its job is to host compatible portable system logic and recoverable tasks in the browser environment.
+Both editions use the same kernel, native ABI, process isolation, capability service, storage/network contracts, package metadata, audit trail and update/recovery foundation.
 
-## 3. Shared core
+There is no separate Mobile OS. Browser-hosted runtime remains a deployment target for compatible portable services.
 
-- **AARI — Alphex Adaptive Resource Intelligence:** telemetry analysis, resource forecasting, diagnostics coordination and workload planning.
-- **DSA-1 — Data Science & Algorithms:** validates data, analyses workload patterns and produces evidence-based estimates.
-- **DSA-2 — Dynamic Segmentation Algorithm:** divides supported work into bounded segments, schedules tasks, verifies output and checkpoints recoverable progress.
-- **Policy gate:** deterministic permissions and hard limits are authoritative; ML never grants privileges.
-- **Co-Model:** provides model and scene data through portable interfaces. The 1.0 graphics test uses a deterministic point source, not a trained Co-Model.
-- **Common services:** task lifecycle, health, audit, storage and portable networking contracts.
+## 3. Kernel architecture
 
-Native platform adapters use Linux APIs. Browser adapters use only APIs permitted by the Service Worker security and lifecycle model.
-
-## 4. Alphex 1.0 constrained system profile
-
-| Resource | System-wide target | Interpretation |
-|---|---:|---|
-| RAM | 128 MiB | Total minimum-profile budget, including kernel/user space/services; not an extra AARI allowance |
-| Persistent system image | 200 MiB | Target total for native system image and required system files |
-| GPU | None | CPU-only software rendering |
-| Rendering cap | 160 FPS | 6.25 ms frame interval; upper cap, not guaranteed throughput |
-| Minimum render acceptance | 1 FPS | Must be measured on the exact device and scene |
-
-The AARI core, desktop shell, services, libraries, buffers and other processes all share the system RAM budget. AARI must receive a measured sub-budget; it does not get another 128 MiB on top. The AARI and model/state files also count inside the storage image limit when shipped in the system image.
-
-These are 1.0 target limits, not yet certified whole-OS measurements. A Docker test with a 128 MiB cgroup limit validates only the preview process/container under that test, not a complete booted OS.
-
-## 5. CPU-only 3D-point to 2D graphics
-
-Alphex 1.0 does not require a GPU. Its initial graphics path is:
-
-1. Co-Model or a scene provider supplies 3D point coordinates.
-2. The CPU perspective-projector converts each valid point to 2D screen coordinates.
-3. The software renderer draws those 2D pixels.
-4. The loop is capped at 160 FPS (6.25 ms per frame).
-5. Actual FPS, frame time, point count, resolution and CPU usage are measured.
-
-The current foundation uses a deterministic 192-point scene provider to test the interface. It is not a trained Co-Model, a full 3D engine or a universal 160 FPS result. The 1 FPS floor is an acceptance criterion on named hardware, not a guarantee on every device.
-
-## 6. Native Desktop OS
-
-The native Desktop edition uses an upstream Linux kernel, a minimal root filesystem and the Desktop profile.
+The planned first kernel is a capability-based microkernel:
 
 ~~~mermaid
 flowchart TB
-  HW["PC / laptop hardware"]
-  K["Linux kernel + drivers"]
-  U["Minimal root filesystem"]
-  CORE["Shared Alphex core"]
-  GUI["Desktop shell + window manager"]
-  R["CPU software renderer"]
-  APP["Applications"]
+  FW["UEFI / firmware"]
+  BOOT["Alphex boot manager"]
+  K["Alphex Kernel"]
+  CORE["Kernel core: CPU, memory, interrupts, timers"]
+  IPC["Capability-checked IPC"]
+  DM["Device manager + user-mode drivers"]
+  VFS["Filesystem + storage services"]
+  NET["Network services"]
+  SEC["Security + audit service"]
+  ABI["Native ABI + Linux compatibility"]
+  DESK["Alphex Desktop profile"]
+  SERV["Alphex Server profile"]
 
-  HW --> K --> U --> CORE
-  CORE --> GUI --> R
-  GUI --> APP
+  FW --> BOOT --> K --> CORE
+  CORE <--> IPC
+  IPC <--> DM
+  IPC <--> VFS
+  IPC <--> NET
+  IPC <--> SEC
+  K --> ABI
+  ABI --> DESK
+  ABI --> SERV
 ~~~
 
-The current 1.0 Foundation implements a CPU software-rendered user-space preview. It does not yet provide the complete native boot chain, production desktop shell, login manager, input/display driver matrix, package manager or installer.
+### Kernel responsibilities
 
-## 7. Native Server OS
+The trusted kernel core initially owns:
 
-The native Server edition uses the same kernel and shared core, but starts the headless profile instead of the desktop shell.
+- CPU privilege levels, exception/interrupt dispatch and timers.
+- Physical and virtual memory management.
+- Thread/process lifecycle and scheduling.
+- Capability-protected resources and message-based IPC.
+- Kernel object lifetime and isolation boundaries.
+- Architecture-specific boot and context switching.
 
-It still requires a native kernel, init system, root filesystem, service manager, storage/network adapters, update mechanism and recovery path. The current server executable is a profile smoke-test only; it is not yet a full server daemon or bootable Server OS.
+### User-mode system services
 
-## 8. Browser-hosted Server Runtime (Mobile + PC)
+Where practical, these run outside the privileged kernel:
 
-The browser runtime deploys the portable compatible Server core through WebAssembly hosted directly by the Service Worker. No Docker Engine, remote VPS or Dedicated Worker is part of the SW-only design.
+- Device management and hardware drivers.
+- Filesystem and storage services.
+- Network stack and network policy service.
+- Display compositor/window system.
+- Audio, input and accessibility services.
+- Service supervisor, update and recovery manager.
+- Application runtimes and compatibility layers.
 
-~~~mermaid
-flowchart TB
-  PAGE["Initial same-origin page"]
-  REG["Register Service Worker"]
-  SW["sw.js — runtime host"]
-  WASM["Portable Server core compiled to WASM"]
-  STORE[("IndexedDB + Cache Storage")]
-  TASK["Bounded, restart-safe tasks"]
+The boundary is deliberately explicit: a driver or AI process must not receive unrestricted kernel authority by default.
 
-  PAGE --> REG --> SW
-  SW --> WASM
-  SW <--> STORE
-  WASM --> TASK
-  TASK --> STORE
-~~~
+## 4. Platform and boot strategy
 
-Rules:
+The first engineering target is x86_64 UEFI in QEMU. It is a controlled bring-up target, not a claim of broad PC hardware support.
 
-- A small bootstrap page must register the Service Worker; Service Workers cannot register themselves without a page/browser registration.
-- The Service Worker loads cached WASM code and executes it within its own event-driven lifetime.
-- IndexedDB and Cache Storage preserve durable state and offline assets.
-- Every task must tolerate Service Worker termination and restart; do not depend on a permanent in-memory process.
-- The browser runtime cannot open arbitrary listening ports or continue as a guaranteed 24/7 server after the browser closes.
-- Mobile and PC browsers share this deployment, subject to browser-specific API, storage and execution constraints.
-- A full Linux guest kernel VM is a separate emulation problem and is not what the 1.0 SW runtime claims to run.
+First boot milestones:
 
-## 9. Docker's role
+1. A documented and pinned boot protocol passes control to the kernel.
+2. Serial diagnostics and panic reporting work.
+3. Kernel validates the firmware/bootloader memory map.
+4. Physical page allocator and virtual memory are initialized.
+5. Interrupts, timer and scheduler work.
+6. Isolated tasks exchange capability-checked IPC.
+7. First user-mode service starts.
+8. QEMU CI can repeat the boot and collect machine-readable logs.
 
-Docker is a development and test environment for the Desktop user-space preview. It shares the host Linux kernel and therefore does not boot Alphex as a separate operating system.
+ARM64 and broader PC support follow only after the first target is stable.
 
-The 1.0 preview uses SDL2's explicit software renderer, and CI runs it inside a 128 MiB container limit. The Docker image size check is a packaging check for the preview image; it is not proof that the final native OS image fits within 200 MiB.
+## 5. Linux source reuse: not a Linux distribution
 
-## 10. Security and authority
+Linux kernel licensing and interfaces impose real technical and legal constraints:
 
-- ML may predict and recommend; deterministic policy enforces.
-- Unknown or stale telemetry stays UNKNOWN.
-- Privileged operations require explicit authorization.
-- Test proposed changes in isolated environments.
-- Preserve the original state and validated checkpoints.
-- Never auto-rewrite the kernel, bootloader, identity, permissions or security policy.
-- Record versions, evidence, approvals and rollback results.
+- The Linux kernel is distributed under GPL-2.0-only with an explicit syscall exception.
+- Each imported source file needs an SPDX/license review and provenance record.
+- Linux kernel-internal APIs are not a stable external driver API.
+- Linux driver source is usually coupled to Linux-specific device, power, memory, bus and subsystem interfaces.
+- Linux user-space ABI compatibility is a different target from reuse of Linux kernel internals.
 
-## 11. Build and release gates
+Therefore Alphex defines its own Alphex Driver Interface (ADI). A selected Linux driver may be ported or wrapped with an adapter after review, but cannot be assumed to compile unchanged.
 
-1. Build and test the shared C core and CPU software renderer.
-2. Build the Docker Desktop preview and run the 128 MiB test.
-3. Pin a Linux LTS source revision and validate architecture-specific kernel configuration.
-4. Build the native kernel, initramfs, rootfs and bootable Desktop image.
-5. Create the Server headless profile and native service manager.
-6. Compile supported shared core modules to WebAssembly for the SW runtime.
-7. Validate offline install, state persistence, SW restart recovery and mobile/PC compatibility.
-8. Measure whole-system RAM, image size, FPS, frame time, CPU and recovery on target devices before calling a target achieved.
+The initial product kernel is not built from upstream Linux source. The previous Linux-kernel config/build experiment is retained only under research/linux-kernel-reference/.
 
-**Engineering principle:** two editions; one shared core; platform-specific adapters; software rendering without a required GPU; measured limits instead of marketing claims.
+## 6. Native ABI and Linux compatibility
+
+Alphex will publish its own native ABI with versioned process, memory, files, IPC, signals, sockets, events and synchronization interfaces.
+
+A separate Linux compatibility environment targets Linux user-space programs using:
+
+- ELF executable and shared-library loading.
+- Linux syscall translation to Alphex kernel services.
+- Thread, signal, virtual-memory and synchronization behavior.
+- File descriptor, filesystem and socket semantics.
+- Required proc-style/device interfaces and selected ioctl behavior.
+- Per-application test evidence and explicit unsupported-call reporting.
+
+An ELF file alone does not guarantee compatibility. The Linux compatibility layer grows by test coverage and real program behavior; it is not a promise that all Linux programs will work on day one.
+
+## 7. Universal application experience
+
+The App Hub is one user-facing install and management surface. It selects a runtime according to app format and compatibility:
+
+| Platform | Runtime direction | Status target |
+|---|---|---|
+| Alphex native | .alx + native ABI | First-class |
+| Linux | ELF + Linux syscall compatibility | Gradual compatibility |
+| Windows | Wine-like API translation or guest VM | Application-dependent |
+| Android | ART/framework environment and required OS services | Framework/device-dependent |
+| macOS | Research compatibility or properly licensed guest environment | Limited; no broad promise |
+| Portable | WebAssembly/WASI sandbox | Supported API subset |
+
+Each app declares publisher, signature, architecture, runtime, required ABI, dependencies and capabilities. The App Hub shows whether the app is native, translated or virtualized; it also lists permissions, compatibility warnings, source and uninstall/recovery behavior.
+
+## 8. Two edition profiles
+
+### Desktop boot
+
+Firmware → Alphex boot manager → Alphex Kernel → shared system services → login/session manager → Alphex compositor/window manager → App Hub and native applications.
+
+The current SDL2 shell is a temporary UI prototype, not the final compositor or window manager.
+
+### Server boot
+
+Firmware → Alphex boot manager → Alphex Kernel → shared system services → headless Server profile → network/SSH administration → storage, observability, backup and workloads.
+
+Server does not launch the graphical Desktop shell by default.
+
+## 9. Human + AI architecture
+
+ASI is an ambition, not a current capability. AI services are ordinary unprivileged processes that use scoped capabilities. They cannot bypass kernel policy.
+
+The required action flow is:
+
+Intent → Plan → Permission preview → Human approval → Sandboxed action → Verification → Audit → Rollback or completion.
+
+System-wide, destructive, identity, boot, encryption, update and security operations require explicit human approval. The user can stop an agent, revoke its permissions, inspect its audit log and restore a known-good state. External model services are opt-in, and the OS remains useful without AI or a network connection.
+
+## 10. Development and validation phases
+
+1. Bootable x86_64 kernel and QEMU tests.
+2. Memory, interrupts, scheduler, IPC and capability system.
+3. User-mode services, driver interface, VFS and network.
+4. Native ABI and system runtime.
+5. Desktop and Server profiles.
+6. App Hub and Linux compatibility subset.
+7. Windows/Android/macOS runtime research.
+8. Human-first AI service and permission broker.
+9. Hardware compatibility, recovery, signed updates and security review.
+
+## 11. Performance and comparison
+
+The old 128 MiB RAM / 200 MiB image values are not the requirement for a full modern Desktop or Server OS. They remain a possible constrained-profile experiment. All future limits must be based on measured whole-system data.
+
+Alphex will not claim to be better than Windows or Ubuntu before independent evidence. The comparison program must measure boot/recovery, hardware coverage, idle/peak RAM, CPU/power, storage, app compatibility, update reliability, security maintenance, accessibility, human task completion and server reliability on named devices.
+
+**Engineering principle:** independent kernel, selectively reused open source, explicit compatibility layers, two OS editions, and human authority over intelligent automation.

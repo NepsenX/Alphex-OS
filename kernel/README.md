@@ -1,46 +1,71 @@
 # Alphex Kernel
 
-Alphex uses an upstream Linux kernel for native Desktop OS and Server OS builds. It does not claim to have a new kernel implementation. The current repository contains candidate configuration fragments and a bounded reference build script, not a validated production kernel or bootable OS image.
+## Product rule
 
-## Configuration fragments
+Alphex is **not intended to be a Debian/Ubuntu-based distribution or a Linux-kernel rebrand**. Its target is an independent operating system with its own kernel, native system ABI, boot flow, service model and Desktop/Server experiences.
 
-| Part | File | Intent | Validation required |
-|---|---|---|---|
-| 1 | 01-minimal-core.config | Modules, cgroups v2 and minimal core settings | Exact architecture and Kconfig support |
-| 2 | 02-memory-efficiency.config | Memory management and reclaim options | Benchmark every option and combination |
-| 3 | 03-scheduler-latency.config | Preemption, timers and CPU frequency | Measure latency, throughput and power |
-| 4 | 04-storage-io.config | Block I/O schedulers and filesystems | Select for the actual storage controller |
-| 5 | 05-security-trim.config | Kernel hardening and access control | Confirm dependencies and security profile |
-| 6 | 06-drivers-hardware.config | Graphics, network, storage, USB and audio | Validate for each target device |
-| 7 | 07-kspp-hardening.config | Additional KSPP-inspired options | Validate symbols and overhead |
+Linux is a source of reusable engineering work and a compatibility target. It is not the kernel that the planned Alphex OS boots.
 
-Do not enable every optional feature by default. Memory compression, page deduplication, transparent huge pages and scheduler changes must be measured before becoming release defaults.
+## Kernel architecture
 
-## Bounded build script
+The initial kernel design is a capability-based microkernel:
 
-The build script requires a caller-supplied, reviewed Linux source tree. It defaults to two parallel jobs and does not use unrestricted nproc.
+- The trusted kernel core owns CPU scheduling, virtual memory, interrupt dispatch, timers, inter-process communication, capability checks and process/thread lifecycle.
+- Filesystems, networking, device management, display, audio and higher-level system services run outside the privileged kernel where practical.
+- Drivers use the Alphex Driver Interface (ADI), with explicit device ownership, memory mapping and message-based request queues.
+- The first target is x86_64 UEFI in QEMU. Additional PC hardware and ARM64 follow only after a repeatable boot/test path exists.
+- A native Alphex desktop compositor/window system and a separate headless Server profile sit above the same kernel and core services.
 
-    ./kernel/scripts/build-alphex-kernel.sh --dry-run
-    ./kernel/scripts/build-alphex-kernel.sh --source ./linux-lts --jobs 2
+This is an engineering direction, not an implementation claim. The kernel is not yet bootable.
 
-The script builds a kernel but does not create a root filesystem, bootloader, installer or recovery image. It does not install the kernel.
+## Linux source reuse
 
-## Resource targets
+Linux code may be reused only after source-level review:
 
-The Alphex 1.0 Foundation target is 128 MiB RAM, 200 MiB native image/storage and no required GPU. These are design targets, not proof of a complete bootable OS. AARI has a separate process budget. Docker's memory limit is a user-space test, not native kernel certification.
+1. Identify the exact source file, copyright holders and SPDX license.
+2. Confirm the file's license and all included dependencies.
+3. Record the upstream URL, commit, local modifications and required notices.
+4. Confirm the resulting component can be distributed under compatible terms.
+5. Add tests that prove the port behaves correctly with Alphex's own interfaces.
 
-## Safe workflow
+The Linux kernel as a whole is GPL-2.0-only with an explicit syscall exception. Reusing kernel code does not make that code license-free. Imported GPL code must retain its licensing and attribution obligations.
 
-Build on a development machine or CI runner. Pin the exact upstream Linux revision, validate Kconfig symbols, save the resolved configuration, build with an explicit job limit and test in a disposable VM or spare device. Preserve a known-good boot entry before installation.
+Linux kernel-internal driver APIs are not stable external interfaces. Most in-tree drivers are coupled to Linux-specific device, power, memory, bus and subsystem APIs. They cannot simply be copied into a different kernel and expected to work. Each driver needs an Alphex port or a tested compatibility adapter.
 
-## Upstream references
+See:
+- docs/CODE-REUSE-POLICY.md
+- kernel/compat/README.md
+- kernel/abi/README.md
 
-- Linux kernel: https://github.com/torvalds/linux
-- Kernel documentation: https://docs.kernel.org/
-- Kernel releases: https://www.kernel.org/category/releases.html
-- Buildroot: https://buildroot.org/
-- Yocto: https://www.yoctoproject.org/
+## Linux application compatibility
 
-## Status
+Alphex will have its own native application ABI and package format. A separate Linux compatibility environment will target selected Linux user-space binaries through:
 
-No kernel configuration is production-supported until CI validates it against the pinned source and real target-device tests record the results.
+- ELF executable loading.
+- Linux syscall translation.
+- Required process, thread, signal, memory, file and socket semantics.
+- Compatibility filesystems such as proc-style and device interfaces where required.
+- Compatibility tests for real applications and libraries.
+
+The native ABI and Linux ABI must remain separate interfaces. A Linux application is not automatically compatible merely because its file is an ELF executable.
+
+## Exactly two editions
+
+### Alphex Desktop OS
+A graphical, human-first environment with the Alphex compositor, window manager, application hub, accessibility system, settings, file and application services, and optional AI assistance.
+
+### Alphex Server OS
+A headless environment using the same kernel and core service contracts, but with server service profiles, remote administration, storage, networking, observability, backup and recovery. The Server edition does not start a desktop session by default.
+
+## Build status
+
+Current status:
+
+- Existing SDL2 desktop-shell prototype: user-space visual prototype only.
+- Existing Server executable: profile smoke-test only.
+- Existing Linux kernel config fragments and Linux build script: moved to research/linux-kernel-reference/; they are not the Alphex product kernel.
+- Independent Alphex kernel: architecture defined; implementation and boot validation not yet complete.
+- Native ABI and Linux compatibility ABI: specifications are planned; not implemented.
+- Bootable Alphex ISO: not available yet.
+
+The next engineering milestone is a minimal, independently written x86_64 kernel that boots in QEMU, reports its boot protocol and memory map, initializes a serial console, and passes deterministic kernel smoke tests. Do not call the OS bootable until that evidence exists.
