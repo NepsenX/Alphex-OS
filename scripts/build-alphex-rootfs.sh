@@ -28,7 +28,7 @@ done
 mkdir -p "$OUT_DIR"
 [[ ! -e "$ROOTFS" ]] || fail "rootfs target already exists: $ROOTFS (remove it explicitly before rebuilding)."
 
-INCLUDE="systemd,systemd-sysv,dbus,network-manager,sudo,ca-certificates,curl,locales,$KERNEL_PACKAGE,xserver-xorg,xfce4,lightdm,dbus-x11,fonts-dejavu-core,libgtk-3-0,libwebkit2gtk-4.1-0,libgl1-mesa-dri,flatpak,xdg-utils"
+INCLUDE="systemd,systemd-sysv,dbus,dbus-x11,network-manager,sudo,ca-certificates,curl,locales,$KERNEL_PACKAGE,xserver-xorg,xfce4,lightdm,fonts-dejavu-core,libgtk-3-0,libwebkit2gtk-4.1-0,libxkbcommon0,libxcb1,libxcb-render0,libxcb-shape0,libxcb-xfixes0,libgl1,libgl1-mesa-dri,flatpak,xdg-utils,policykit-1"
 debootstrap --arch="$ARCH" --variant=minbase --include="$INCLUDE" "$SUITE" "$ROOTFS" "$MIRROR"
 
 mkdir -p "$ROOTFS/etc/alphex" "$ROOTFS/var/lib/alphex/updates"
