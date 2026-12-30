@@ -1024,6 +1024,11 @@ static void handle_mouse_down(ShellState *s, int x, int y, Uint8 button, Uint8 c
         SDL_Rect p = {12, TOP_PANEL_HEIGHT + 8, 560, 492};
         if (p.y + p.h > s->height - TASKBAR_HEIGHT - 8)
             p.h = s->height - TASKBAR_HEIGHT - p.y - 8;
+        if (point_in(applications, x, y)) {
+            s->show_start = 0;
+            s->input_focus = 0;
+            return;
+        }
         if (point_in((SDL_Rect){p.x + 18, p.y + 78, p.w - 36, 38}, x, y)) {
             s->input_focus = 1;
             return;
