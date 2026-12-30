@@ -1,44 +1,179 @@
-name: Alphex Linux OS CI
+name: Alphex Prebuild and CI
+
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
   workflow_dispatch:
+
 permissions:
   contents: read
+  packages: write
+
 jobs:
-  linux-workspace:
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
+  prebuild-linux:
+    name: Test, precompile and package Linux x86_64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+
     steps:
-      - uses: actions/checkout@v4
-      - name: Install Linux native dependencies
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Install native build and runtime dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential pkg-config libgtk-3-dev \
-            libwebkit2gtk-4.1-dev libxkbcommon-dev libxcb-render0-dev libxcb-shape0-dev \
-            libxcb-xfixes0-dev libgl1-mesa-dev
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config curl ca-certificates openssl \
+            libgtk-3-dev libwebkit2gtk-4.1-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev \
+            libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
+            libgl1-mesa-dev
+
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt
-      - uses: Swatinem/rust-cache@v2
-      - name: Format workspace
-        run: cargo fmt --all
-      - name: Test all crates and applications
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Run all workspace tests
         run: cargo test --workspace --all-targets
-      - name: Build optimized release binaries
+
+      - name: Precompile every Alphex Rust program
         run: cargo build --workspace --release
-      - name: Test the prebuilt release binaries
+
+      - name: Verify all precompiled programs
         run: |
-          ./target/release/alphex-desktop --self-test
-          ./target/release/alphex-server --self-test
-          ./target/release/bloodd --self-test
-          ./target/release/blood --self-test
-          ./target/release/alphex-app --self-test
-          ./target/release/blood-browser --self-test
-      - name: Verify package scripts
+          set -euo pipefail
+          for binary in alphex-desktop alphex-server bloodd blood alphex-app blood-browser; do
+            test -x "target/release/$binary"
+            echo "=== $binary ==="
+            "target/release/$binary" --self-test
+            if ldd "target/release/$binary" 2>/dev/null | grep -q "not found"; then
+              echo "Missing linked runtime dependency for $binary" >&2
+              ldd "target/release/$binary" >&2
+              exit 1
+            fi
+          done
+
+      - name: Create ready-to-use binary bundle
+        run: |
+          set -euo pipefail
+          BUNDLE="dist/alphex-linux-x86_64"
+          mkdir -p "$BUNDLE/usr/local/bin" "$BUNDLE/etc/alphex"
+
+          for binary in alphex-desktop alphex-server bloodd blood blood-browser alphex-app; do
+            install -m 0755 "target/release/$binary" "$BUNDLE/usr/local/bin/$binary"
+          done
+
+          install -m 0644 config/system-update.blood "$BUNDLE/etc/alphex/system-update.blood"
+
+          cat > "$BUNDLE/README.txt" <<'EOF'
+          Alphex OS - precompiled Linux x86_64 user-space bundle
+
+          This archive contains release-mode Rust binaries for:
+            alphex-desktop, alphex-server, bloodd, blood, blood-browser, alphex-app
+
+          No Rust compiler or Cargo build is required to use these binaries.
+          This is a user-space bundle, not a bootable OS installer or disk image.
+          The target machine must provide compatible Linux libraries and services.
+          Desktop runtime dependencies include GTK 3, WebKitGTK 4.1, XKB common/X11,
+          XCB and OpenGL/Mesa libraries.
+
+          Install the binaries and policy file as root:
+            sudo cp usr/local/bin/* /usr/local/bin/
+            sudo install -D -m 0644 etc/alphex/system-update.blood /etc/alphex/system-update.blood
+
+          The Server and Desktop editions share these precompiled programs.
+          EOF
+
+          tar -C dist -czf dist/alphex-linux-x86_64.tar.gz alphex-linux-x86_64
+          sha256sum dist/alphex-linux-x86_64.tar.gz > dist/alphex-linux-x86_64.tar.gz.sha256
+
+      - name: Build the precompiled Alphex Desktop preview image
+        run: |
+          docker build --pull -f packaging/docker/Dockerfile \
+            -t alphex-rust:ci .
+
+      - name: Smoke-test the noVNC Desktop image
+        shell: bash
+        run: |
+          set -euo pipefail
+          PASSWORD="$(openssl rand -hex 4 | cut -c1-8)"
+          CONTAINER="alphex-novnc-ci"
+
+          docker run -d --name "$CONTAINER" \
+            -p 6080:6080 \
+            -e "VNC_PASSWORD=$PASSWORD" \
+            alphex-rust:ci --novnc
+
+          READY=0
+          for attempt in $(seq 1 60); do
+            RUNNING="$(docker inspect -f '{{.State.Running}}' "$CONTAINER" 2>/dev/null || true)"
+            if [[ "$RUNNING" != "true" ]]; then
+              docker logs "$CONTAINER" 2>&1 || true
+              exit 1
+            fi
+
+            if curl --fail --silent --output /dev/null http://127.0.0.1:6080/vnc.html; then
+              READY=1
+              break
+            fi
+            sleep 2
+          done
+
+          if [[ "$READY" != "1" ]]; then
+            docker logs "$CONTAINER" 2>&1 || true
+            echo "noVNC did not become ready." >&2
+            exit 1
+          fi
+
+          sleep 3
+          RESTARTS="$(docker inspect -f '{{.RestartCount}}' "$CONTAINER")"
+          test "$RESTARTS" = "0"
+          echo "ALPHEX_NOVNC_CI=READY"
+          docker rm -f "$CONTAINER"
+
+      - name: Upload precompiled Linux binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: alphex-linux-x86_64-${{ github.sha }}
+          path: |
+            dist/alphex-linux-x86_64.tar.gz
+            dist/alphex-linux-x86_64.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Login to GitHub Container Registry
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          CR_PAT: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$CR_PAT" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+
+      - name: Publish ready-to-run Desktop image
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          IMAGE_OWNER: ${{ github.repository_owner }}
+          IMAGE_REPOSITORY: ${{ github.event.repository.name }}
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          IMAGE="ghcr.io/${IMAGE_OWNER,,}/alphex-os"
+          docker tag alphex-rust:ci "$IMAGE:main"
+          docker tag alphex-rust:ci "$IMAGE:latest"
+          docker tag alphex-rust:ci "$IMAGE:$SOURCE_SHA"
+          docker push "$IMAGE:main"
+          docker push "$IMAGE:latest"
+          docker push "$IMAGE:$SOURCE_SHA"
+
+      - name: Verify packaging scripts
         run: |
           bash -n scripts/test-alphex.sh
           bash -n scripts/build-alphex-rootfs.sh
