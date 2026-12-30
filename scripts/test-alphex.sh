@@ -68,12 +68,15 @@ PY
 TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/alphex-test.XXXXXX")"
 DOCKER_NAME="alphex-novnc-test-$$"
 DOCKER_STARTED=0
+DOCKER_KEEP=0
 cleanup() {
-  if (( DOCKER_STARTED )); then
+  local status=$?
+  if (( DOCKER_STARTED && ! DOCKER_KEEP )); then
     docker logs "$DOCKER_NAME" >&2 || true
     docker rm -f "$DOCKER_NAME" >/dev/null 2>&1 || true
   fi
   rm -rf "$TMP_DIR"
+  return "$status"
 }
 trap cleanup EXIT
 
@@ -103,7 +106,7 @@ if (( RUN_DOCKER )); then
   IMAGE="alphex-desktop:test"
   PORT="${ALPHEX_NOVNC_PORT:-6080}"
   [[ "$PORT" =~ ^[0-9]+$ ]] && (( PORT >= 1 && PORT <= 65535 )) || fail "ALPHEX_NOVNC_PORT must be a TCP port number."
-  VNC_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')"
+  VNC_PASSWORD="$(python3 -c 'import secrets, string; alphabet = string.ascii_letters + string.digits; print("".join(secrets.choice(alphabet) for _ in range(8)))')"
 
   echo "== Build Docker Desktop preview =="
   docker build -f packaging/docker/Dockerfile -t "$IMAGE" .
@@ -114,12 +117,22 @@ if (( RUN_DOCKER )); then
   echo "== Start and probe noVNC endpoint =="
   docker run -d --name "$DOCKER_NAME" \
     --memory=512m --memory-swap=512m \
-    -p "127.0.0.1:${PORT}:6080" \
+    -p "${PORT}:6080" \
     -e "VNC_PASSWORD=${VNC_PASSWORD}" \
     "$IMAGE" --novnc >/dev/null
   DOCKER_STARTED=1
   READY=0
   for attempt in $(seq 1 30); do
+    if ! docker inspect -f '{{.State.Running}}' "$DOCKER_NAME" 2>/dev/null | grep -q '^true
+fi
+
+echo
+echo "PASS: all selected current-repository checks completed."
+echo "LIMIT: these tests do not establish a bootable independent kernel or complete OS."
+echo "Binaries: $ROOT_DIR/build/alphex-desktop and $ROOT_DIR/build/alphex-server"
+; then
+      fail "noVNC container exited before its HTTP endpoint became ready."
+    fi
     if curl --fail --silent "http://127.0.0.1:${PORT}/vnc.html" >/dev/null; then
       READY=1
       break
@@ -134,6 +147,20 @@ if (( RUN_DOCKER )); then
   MAX_BYTES="$((200 * 1024 * 1024))"
   echo "Docker image bytes: $IMAGE_BYTES / $MAX_BYTES"
   (( IMAGE_BYTES <= MAX_BYTES )) || fail "Docker image exceeds the 200 MiB preview target."
+
+  # Keep the successful GUI container alive after the test runner exits.
+  DOCKER_KEEP=1
+  echo
+  echo "noVNC preview is RUNNING."
+  echo "Cloud Shell: open Web Preview -> Change port -> $PORT."
+  if [[ -n "${WEB_HOST:-}" ]]; then
+    echo "Preview URL: https://${PORT}-${WEB_HOST}/vnc.html"
+  else
+    echo "Local URL: http://127.0.0.1:${PORT}/vnc.html"
+  fi
+  echo "VNC password (8 ASCII characters): $VNC_PASSWORD"
+  echo "Container: $DOCKER_NAME"
+  echo "Stop preview: docker rm -f $DOCKER_NAME"
 fi
 
 echo

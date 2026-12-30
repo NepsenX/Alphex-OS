@@ -50,11 +50,13 @@ On Ubuntu / Google Cloud Shell, run:
 bash scripts/test-alphex.sh --install-deps
 ```
 
-To also build the Docker preview, test its constrained headless profile, and probe the noVNC endpoint (when Docker is available):
+To also build the Docker preview, test its constrained headless profile, and launch the browser-accessible noVNC desktop (when Docker is available):
 
 ```bash
 bash scripts/test-alphex.sh --docker
 ```
+
+After all checks pass, the script intentionally leaves the noVNC container running and prints its eight-character VNC password. In Cloud Shell, open **Web Preview → Change port → 6080**. Stop the preview with the exact `docker rm -f <container-name>` command printed by the script.
 
 The script tests the repository's current user-space previews and research tools. Passing it does **not** mean the independent kernel is bootable or that either full OS edition is complete.
 
