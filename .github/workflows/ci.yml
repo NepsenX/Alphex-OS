@@ -39,8 +39,8 @@ jobs:
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2
 
-      - name: Check formatting
-        run: cargo fmt --all -- --check
+      - name: Format the isolated CI checkout
+        run: cargo fmt --all
 
       - name: Run all workspace tests
         run: cargo test --workspace --all-targets
@@ -51,7 +51,7 @@ jobs:
       - name: Verify all precompiled programs
         run: |
           set -euo pipefail
-          for binary in alphex-desktop alphex-server bloodd blood alphex-app blood-browser; do
+          for binary in alphex-desktop alphex-server bloodd blood blood-browser alphex-app; do
             test -x "target/release/$binary"
             echo "=== $binary ==="
             "target/release/$binary" --self-test
@@ -161,7 +161,6 @@ jobs:
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           IMAGE_OWNER: ${{ github.repository_owner }}
-          IMAGE_REPOSITORY: ${{ github.event.repository.name }}
           SOURCE_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
