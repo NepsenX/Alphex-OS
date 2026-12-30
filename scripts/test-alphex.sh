@@ -47,22 +47,18 @@ fi
 cd "$ROOT_DIR"
 if [[ -f "$HOME/.cargo/env" ]]; then source "$HOME/.cargo/env"; fi
 command -v cargo >/dev/null 2>&1 || fail "Rust stable missing; run with --install-deps."
-command -v rustup >/dev/null 2>&1 && rustup component add rustfmt
-
 echo "=== Alphex build environment ==="
+rustc --version
+cargo --version
 df -h "$ROOT_DIR" | tail -n 1 || true
 if command -v free >/dev/null 2>&1; then free -h || true; fi
 
 echo
-echo "=== 1/4: Check Rust formatting ==="
-cargo fmt --all
-
-echo
-echo "=== 2/4: Run workspace tests ==="
+echo "=== 1/3: Run workspace tests ==="
 cargo test --workspace --all-targets
 
 echo
-echo "=== 3/4: Build optimized release binaries (single build) ==="
+echo "=== 2/3: Build optimized release binaries (single build) ==="
 cargo build --workspace --release
 
 BIN_DIR="$ROOT_DIR/target/release"
@@ -75,7 +71,7 @@ run_self_test() {
 }
 
 echo
-echo "=== 4/4: Test the already-built release binaries ==="
+echo "=== 3/3: Test the already-built release binaries ==="
 run_self_test "alphex-desktop"
 run_self_test "alphex-server"
 run_self_test "bloodd"
