@@ -73,10 +73,10 @@ fn main() {
         return;
     }
     if args.get(1).is_some_and(|value| value == "--self-test") {
-        let uppercase = extension(Path::new("demo.EXE")) == "exe";
-        let apk = extension(Path::new("demo.apk")) == "apk";
-        let macos = extension(Path::new("demo.dmg")) == "dmg";
-        let appimage = extension(Path::new("demo.AppImage")) == "appimage";
+        let uppercase = extension(Path::new("sample.EXE")) == "exe";
+        let apk = extension(Path::new("sample.apk")) == "apk";
+        let macos = extension(Path::new("sample.dmg")) == "dmg";
+        let appimage = extension(Path::new("sample.AppImage")) == "appimage";
         if uppercase && apk && macos && appimage {
             println!("ALPHEX_APP_ROUTER_SELF_TEST=PASS");
         } else {

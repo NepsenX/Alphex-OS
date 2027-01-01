@@ -33,6 +33,7 @@ pub struct AdiSnapshot {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RejectReason {
     MissingTimestamp,
+    MissingProviderId,
     InvalidCpuLoad,
     InvalidGpuLoad,
     UsedMemoryExceedsTotal,
@@ -41,6 +42,13 @@ pub enum RejectReason {
 impl AdiSnapshot {
     pub const fn validate(self) -> Result<Self, RejectReason> {
         if self.timestamp_ms == 0 { return Err(RejectReason::MissingTimestamp); }
+        let mut i = 0;
+        let mut has_provider = false;
+        while i < 16 {
+            if self.provider_id[i] != 0 { has_provider = true; break; }
+            i += 1;
+        }
+        if !has_provider { return Err(RejectReason::MissingProviderId); }
         if let Observation::Value(value) = self.cpu_load_permille {
             if value > 1000 { return Err(RejectReason::InvalidCpuLoad); }
         }
@@ -98,5 +106,48 @@ mod tests {
         frame = example();
         frame.timestamp_ms = 0;
         assert_eq!(frame.validate(), Err(RejectReason::MissingTimestamp));
+    }
+    #[test]
+    fn zero_provider_identity_is_rejected() {
+        let mut frame = example();
+        frame.provider_id = [0; 16];
+        assert_eq!(frame.validate(), Err(RejectReason::MissingProviderId));
+    }
+    #[test]
+    fn boundary_loads_and_timestamps_are_accepted() {
+        let mut frame = example();
+        frame.timestamp_ms = u64::MAX;
+        frame.cpu_load_permille = Observation::Value(1000);
+        frame.gpu_load_permille = Observation::Value(1000);
+        assert!(frame.validate().is_ok());
+        frame.gpu_load_permille = Observation::Value(1001);
+        assert_eq!(frame.validate(), Err(RejectReason::InvalidGpuLoad));
+    }
+    #[test]
+    fn zero_totals_with_positive_usage_are_rejected() {
+        let mut frame = example();
+        frame.memory_used_bytes = Observation::Value(1);
+        frame.memory_total_bytes = Observation::Value(0);
+        assert_eq!(frame.validate(), Err(RejectReason::UsedMemoryExceedsTotal));
+        frame = example();
+        frame.storage_used_bytes = Observation::Value(1);
+        frame.storage_total_bytes = Observation::Value(0);
+        assert_eq!(frame.validate(), Err(RejectReason::UsedStorageExceedsTotal));
+    }
+    #[test]
+    fn partial_unknown_measurements_are_preserved() {
+        let mut frame = example();
+        frame.memory_total_bytes = Observation::Unknown(UnknownReason::TemporarilyUnavailable);
+        frame.storage_total_bytes = Observation::Unknown(UnknownReason::PermissionDenied);
+        let validated = frame.validate().unwrap();
+        assert_eq!(validated.memory_used_bytes, Observation::Value(4));
+        assert_eq!(
+            validated.memory_total_bytes,
+            Observation::Unknown(UnknownReason::TemporarilyUnavailable)
+        );
+        assert_eq!(
+            validated.storage_total_bytes,
+            Observation::Unknown(UnknownReason::PermissionDenied)
+        );
     }
 }

@@ -1,0 +1,14 @@
+[package]
+name = "alphex-browser-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "alphex-browser-cli"
+path = "src/main.rs"
+
+[dependencies]
+alphex-http = { path = "../../crates/alphex-http" }
+alphex-browser-engine = { path = "../../crates/alphex-browser-engine" }
+alphex-html = { path = "../../crates/alphex-html" }

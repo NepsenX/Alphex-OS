@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+RUSTC="${RUSTC:-rustc}"
+OUT="$ROOT/build"
+mkdir -p "$OUT"
+
+# Build the two standalone ring-3 user ELFs (M7, PID 2 and PID 3) that the
+# kernel embeds and loads into separate per-process page tables.
+"$RUSTC" \
+  --edition=2024 \
+  -O \
+  --target x86_64-unknown-linux-gnu \
+  --crate-type bin \
+  -D warnings \
+  -C panic=abort \
+  -C relocation-model=static \
+  -C code-model=small \
+  -C debuginfo=0 \
+  -C linker=ld \
+  -C link-arg=-T"$ROOT/user/user.ld" \
+  -C link-arg=-nostdlib \
+  -C link-arg=-no-pie \
+  -C link-arg=--build-id=none \
+  -o "$OUT/user-hello.elf" \
+  "$ROOT/user/hello.rs"
+
+"$RUSTC" \
+  --edition=2024 \
+  -O \
+  --target x86_64-unknown-linux-gnu \
+  --crate-type bin \
+  -D warnings \
+  -C panic=abort \
+  -C relocation-model=static \
+  -C code-model=small \
+  -C debuginfo=0 \
+  -C linker=ld \
+  -C link-arg=-T"$ROOT/user/user.ld" \
+  -C link-arg=-nostdlib \
+  -C link-arg=-no-pie \
+  -C link-arg=--build-id=none \
+  -o "$OUT/user-second.elf" \
+  "$ROOT/user/second.rs"
+
+# Build the native syscall ABI crate as a no_std rlib for the bare-metal image.
+"$RUSTC" \
+  --edition=2024 \
+  --crate-type rlib \
+  --crate-name alphex_abi \
+  -D warnings \
+  -o "$OUT/libalphex_abi.rlib" \
+  "$ROOT/../../crates/alphex-abi/src/lib.rs"
+
+# Build the allocation-free ELF64 parser crate (no_std) for the kernel loader.
+"$RUSTC" \
+  --edition=2024 \
+  --crate-type rlib \
+  --crate-name alphex_kernel \
+  -D warnings \
+  -o "$OUT/libalphex_kernel.rlib" \
+  "$ROOT/../../kernel/alphex-kernel/src/lib.rs"
+
+# Build the allocation-free kernel policy crate (no_std) for M8 enforcement.
+"$RUSTC" \
+  --edition=2024 \
+  --crate-type rlib \
+  --crate-name alphex_kernel_core \
+  -D warnings \
+  -o "$OUT/libalphex_kernel_core.rlib" \
+  "$ROOT/../../crates/alphex-kernel-core/src/lib.rs"
+
+# Build the fixed-capacity RAM filesystem crate (no_std, safe) for M8 syscalls.
+"$RUSTC" \
+  --edition=2024 \
+  --crate-type rlib \
+  --crate-name alphex_ramfs \
+  -D warnings \
+  -o "$OUT/libalphex_ramfs.rlib" \
+  "$ROOT/../../crates/alphex-ramfs/src/lib.rs"
+
+"$RUSTC" \
+  --edition=2024 \
+  -O \
+  --target x86_64-unknown-linux-gnu \
+  --crate-type bin \
+  -D warnings \
+  -C panic=abort \
+  -C relocation-model=static \
+  -C code-model=kernel \
+  -C linker=ld \
+  -C link-arg=-T"$ROOT/linker.ld" \
+  -C link-arg=-nostdlib \
+  -C link-arg=-no-pie \
+  -C link-arg=--build-id=none \
+  --extern alphex_abi="$OUT/libalphex_abi.rlib" \
+  --extern alphex_kernel="$OUT/libalphex_kernel.rlib" \
+  --extern alphex_kernel_core="$OUT/libalphex_kernel_core.rlib" \
+  --extern alphex_ramfs="$OUT/libalphex_ramfs.rlib" \
+  -o "$OUT/alphex-kernel.elf" \
+  "$ROOT/src/main.rs"
+
+echo "KERNEL_ELF=$OUT/alphex-kernel.elf"
+sha256sum "$OUT/alphex-kernel.elf"

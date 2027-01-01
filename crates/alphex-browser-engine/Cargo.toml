@@ -1,0 +1,15 @@
+[package]
+name = "alphex-browser-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+alphex-html = { path = "../alphex-html" }
+alphex-css = { path = "../alphex-css" }
+alphex-layout = { path = "../alphex-layout" }
+alphex-render = { path = "../alphex-render" }
+alphex-js = { path = "../alphex-js" }

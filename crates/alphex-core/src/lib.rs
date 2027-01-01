@@ -1,7 +1,10 @@
 //! Shared contracts for Alphex Desktop and Alphex Server.
 pub use alphex_kernel_core::{Capability, CapabilitySet, ResourceBudget, TaskState};
 
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+pub const VERSION: &str = match option_env!("CARGO_PKG_VERSION") {
+    Some(version) => version,
+    None => "1.2.0",
+};
 pub const RAM_TARGET_BYTES: u64 = 128 * 1024 * 1024;
 pub const STORAGE_TARGET_BYTES: u64 = 200 * 1024 * 1024;
 pub const KERNEL_BOOTABLE: bool = false;
@@ -30,5 +33,19 @@ mod tests {
         assert!(!ASI_RUNTIME_AVAILABLE);
         assert_eq!(Edition::Desktop.label(), "Desktop");
         assert_eq!(Edition::Server.label(), "Server");
+    }
+    #[test]
+    fn version_and_target_envelope_are_consistent() {
+        assert!(!VERSION.is_empty());
+        assert!(VERSION.bytes().all(|b| b.is_ascii_digit() || b == b'.'));
+        assert_eq!(RAM_TARGET_BYTES, 128 * 1024 * 1024);
+        assert_eq!(STORAGE_TARGET_BYTES, 200 * 1024 * 1024);
+        let envelope = target_envelope();
+        assert_eq!(envelope.memory_bytes, RAM_TARGET_BYTES);
+        assert_eq!(envelope.storage_bytes, STORAGE_TARGET_BYTES);
+        assert!(envelope.is_nonzero());
+        assert!(envelope.fits_within(envelope));
+        assert_eq!(Edition::Desktop, Edition::Desktop);
+        assert_ne!(Edition::Desktop, Edition::Server);
     }
 }

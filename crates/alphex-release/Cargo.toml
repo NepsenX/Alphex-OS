@@ -1,0 +1,16 @@
+[package]
+name = "alphex-release"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "alphex_release"
+path = "src/lib.rs"
+
+[[bin]]
+name = "alphex-release"
+path = "src/main.rs"
+
+[dependencies]
+alphex-crypto = { path = "../alphex-crypto" }

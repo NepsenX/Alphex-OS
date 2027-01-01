@@ -1,5 +1,12 @@
 # Alphex OS
 
+> **Direction update:** Active development targets an Alphex-owned Rust kernel
+> (`kernel/alphex-boot`, `kernel/alphex-kernel`, syscall contract
+> `kernel/abi/syscall.md`) under `docs/ALPHEX-MASTER-PLAN.md` and ADR-0001/0002.
+> The Linux-distribution description below documents the earlier legacy
+> prototype and is not a statement that the bootable Rust kernel is complete.
+> See `docs/IMPLEMENTATION-STATUS.md` for the verified current state.
+
 **A customized Linux operating system with a Rust-built Alphex experience.**
 
 Alphex uses the Linux kernel as its real kernel. Alphex adds its own Desktop and Server editions, system services, AI advisory layer, UPUP/ADI telemetry path, Blood system language and updater, Blood Browser, application compatibility router, branding and installation profile.

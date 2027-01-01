@@ -1,4 +1,11 @@
-# Linux kernel integration
+# Kernel direction
+
+> **Direction update (2026-12-31):** New development targets the Alphex-owned
+> Rust kernel in `kernel/alphex-kernel` and the plan in
+> `docs/ALPHEX-MASTER-PLAN.md` (see ADR-0001/0002). The Linux integration notes
+> below describe the legacy Linux-distribution prototype only.
+
+# Linux kernel integration (legacy prototype)
 
 Alphex uses the **Linux kernel** as its real kernel. The distribution package supplies kernel image, modules, firmware policy and security updates. Alphex does not maintain a second independent kernel and does not describe Rust user-space crates as a bootable kernel.
 

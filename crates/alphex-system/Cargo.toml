@@ -1,0 +1,15 @@
+[package]
+name = "alphex-system"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "alphex_system"
+path = "src/lib.rs"
+
+[dependencies]
+alphex-policy = { path = "../alphex-policy" }
+alphex-init = { path = "../alphex-init" }
+alphex-fs = { path = "../alphex-fs" }
+alphex-kernel-core = { path = "../alphex-kernel-core" }

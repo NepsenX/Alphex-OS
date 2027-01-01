@@ -1,0 +1,221 @@
+# Alphex Implementation Status
+
+**Last updated:** 2027-01-01
+**Scope:** Honest snapshot of implemented code vs plan. No claim is made that
+Alphex is faster, smaller or more compatible than Windows, Ubuntu, Kali, Kylin,
+TOSS, HPE Cray OS or RHEL without named-hardware benchmark evidence.
+
+## Implemented and locally verified
+
+Verified via direct `rustc --edition=2024 --test <crate lib.rs>` (and
+`apps/alphex-browser-cli/src/main.rs`) per crate with `-D warnings` (Cargo
+workspace builds are not used in this environment because external registry
+dependencies are not cached and network access is unavailable). Crates with
+path dependencies were built as rlibs into `/tmp/trlibs-all` and linked with
+`--extern` for verification (`/tmp/run_all_tests.sh`, `-D warnings` on every
+build and test binary).
+
+**Total: 1263 tests passed across 32 test binaries (0 failed).**
+
+| Component | Files | Verification |
+|---|---|---|
+| Kernel core (capabilities, scheduler, IPC, paging, syscall dispatcher, memory map, heap, ELF64, VM, user page-table helpers) | `kernel/alphex-kernel/src/*` | `rustc --test -D warnings` → 100 tests passed (was 94; added 6 M8 `uservm` W^X/page-table helper tests); `no_std` rlib builds clean; audit fixed missing `GRANT` check on capability derive, IPC payload length panic, IPC existence oracle |
+| Blood domains parser (`kind kernel\|crypto\|network\|ai`) | `crates/blood-lang/src/domains.rs` | `rustc --test` → 9 tests passed; audit added quote-aware comments, strict scalars/endpoints, duplicate-directive rejection |
+| Blood language crate (full) | `crates/blood-lang` | not built offline (external deps `serde`/`sha2`/`ed25519-dalek`/`hex` uncached) |
+| Identity/trust store | `crates/alphex-identity/src/lib.rs` | `rustc --test` → 9 tests passed; `NodeId`, encoded keys, fail-closed `TrustStore` (unknown/revoked peers rejected) |
+| P2P stack (framing, sessions, replay, assembler) | `crates/alphex-p2p/src/*` | `rustc --test` → 32 tests passed; audit fixed frame loss on malformed header after valid frame |
+| Crypto core (SHA-256/512, HMAC, HKDF, ChaCha20, Poly1305, ChaCha20-Poly1305, XChaCha20-Poly1305, BLAKE3, X25519, Ed25519, constant-time equality) | `crates/alphex-crypto/src/*` | `rustc --test -D warnings` → 104 tests passed (91 known-answer/basic tests + 13 deterministic property tests; FIPS 180-4, RFC 4231, RFC 5869, RFC 8439, draft-irtf-cfrg-xchacha, BLAKE3 reference vectors, RFC 7748, RFC 8032); internal constant-time review fixed secret-dependent branches in Ed25519 scalar helpers; deterministic property tests cover streaming splits, AEAD roundtrip/tamper/nonce, X25519 commutativity/clamping/low-order, Ed25519 seeds/verify/mutations, BLAKE3 modes/XOF, no-panic large inputs; **not** a formal side-channel audit and **not** coverage-guided fuzzing |
+| Authored crypto benchmark baseline | `benchmarks/crypto_primitives.rs`, `benchmarks/run_crypto.sh`, `benchmarks/CRYPTO-BASELINE.md` | `run_crypto.sh` exit 0 across 16 benchmarks; single-host internal baseline only, no superiority claim, no formal side-channel certification |
+| Authenticated encrypted P2P channel | `crates/alphex-secure-channel/src/{lib.rs,framing.rs,trust.rs}` | `rustc --test` (with `--extern alphex_crypto`, `alphex_identity`, `alphex_p2p`) → 66 tests passed; `-D warnings` clean; Ed25519 + X25519 + HKDF-SHA-256 + XChaCha20-Poly1305 handshake/session, bounded frame codec, fail-closed trust verification |
+| Framed transport wiring (secure channel + p2p framing + TrustStore + TCP/memory) | `crates/alphex-transport/src/lib.rs` | `rustc --test` (with dependency rlibs) → 28 tests passed; `-D warnings` clean; blocking `TcpTransport` and deterministic `MemoryTransport`, handshake/encrypted frame exchange, trust rejection before signature verification; no async/rekey/TLS |
+| Policy evaluator (Blood -> runtime) | `crates/alphex-policy/src/lib.rs` | `rustc --test` → 24 tests passed |
+| In-memory VFS with quotas + versioned CRC32 snapshot | `crates/alphex-fs/src/*` | `rustc --test` → 32 tests passed; audit fixed slot-reuse snapshot roundtrip and tree/cycle validation |
+| Init/service manager core | `crates/alphex-init/src/lib.rs` | `rustc --test` → 20 tests passed |
+| AARI/DSA advisory core | `crates/alphex-aari/src/lib.rs` | `rustc --test` → 18 tests passed |
+| App compatibility planner | `crates/alphex-compat/src/lib.rs` | `rustc --test` → 44 tests passed (25 existing + 19 `linux_loader` tests); audit fixed truncated/spoofed ELF/PE header classification bypass |
+| Linux x86-64 ELF64 loader plan | `crates/alphex-compat/src/linux_loader.rs` | Pure-safe, dependency-free loader planning: validates static x86-64 `ET_EXEC` ELF64 (headers/PHDR bounds, magic/class/endian/machine/type, entry in executable segment, W^X rejection, alignment/overflow, null-page and `< 0x0000_8000_0000_0000` user bounds, `PT_INTERP` rejection, segment/size caps), sorts page-aligned load mappings with zero-fill info, computes page-aligned `brk_start`, builds deterministic `argc/argv/envp/auxv` stack layout with 16-byte-aligned `RSP` and `InitialRegisters` (`RIP=entry`). **Loader plan only**: no memory mapping, process execution, dynamic linking, Linux syscalls, or binary running; adds 19 tests |
+| Network packet parser (IPv4/UDP/TCP/IPv6/checksum) | `crates/alphex-net/src/lib.rs` | `rustc --test` → 33 tests passed |
+| HTTP/1.1 + URL parser | `crates/alphex-http/src/lib.rs` | `rustc --test` → 36 tests passed; audit fixed malformed IPv6 literal acceptance and reason-phrase control chars |
+| HTML tokenizer + DOM (Blood Browser) | `crates/alphex-html/src/lib.rs` | `rustc --test` → 40 tests passed; audit fixed quadratic attribute dedup |
+| CSS parser + selectors + cascade (Blood Browser) | `crates/alphex-css/src/*` | `rustc --test` → 82 tests passed; audit fixed quadratic `!important` stripping and exponential selector backtracking |
+| Box-model layout engine (Blood Browser) | `crates/alphex-layout/src/*` | `rustc --test` → 49 tests passed; `-D warnings` clean |
+| Software renderer (Blood Browser) | `crates/alphex-render/src/*` | `rustc --test` → 59 tests passed; `-D warnings` clean; 5x7 ASCII + Latin-1/extras bitmap font, framebuffer, clipping, alpha compositing, PPM |
+| Browser pipeline (HTML -> CSS -> JS/DOM -> layout -> paint/fonts -> PPM) | `crates/alphex-browser-engine/src/*` | `rustc --test` (with `--extern` rlibs) → 73 tests passed; `-D warnings` clean; `render_page_scripted`/`ScriptedPage` execute inline `<script>` elements in document order against the parsed DOM before CSS/layout/paint with `ScriptLimits` (per-script limits, page-wide total step budget, max scripts); script syntax/runtime/limit errors fail closed with `ScriptRenderError`; external `<script src>` skipped; `HostTree` DOM supports `createElement`/`appendChild`/`removeChild` (move/re-append, cycle/depth/node-limit rejection, stale handles) and `ScriptedPage.title` metadata (initial `<title>` text, updated by `document.title`); paints page/element backgrounds, solid borders (dashed/dotted/double approximated as solid, documented), scalable bitmap text with inherited color/font-size |
+| Standalone mini JavaScript engine | `crates/alphex-js/src/*` | `rustc --test -D warnings` → 78 tests passed; `#![forbid(unsafe_code)]`; lexer/parser/tree-walking interpreter with closures, arrows, `this`, `new`, try/catch/finally, arrays/objects/strings/Math/console, configurable `JsLimits` (steps/depth/source/string/array) and `Host` DOM/output API (`getElementById`, `textContent`, `innerText`, `className`, `setAttribute`/`getAttribute`, `createElement`, `appendChild`, `removeChild`, `document.title` get/set, logging capture) wired into `alphex-browser-engine`/CLI; still a subset: no `document.body`/`querySelector`/text nodes/innerHTML, events, timers, network APIs, regex, classes, async, modules, or external script loading |
+| Web loader + render CLI | `apps/alphex-browser-cli/src/*` | `rustc --test -D warnings` → 60 tests passed; binary builds `-D warnings` clean; local file/stdin/`http://` fetch (redirects, chunked, limits), inline/linked CSS, inline JavaScript execution enabled by default with `--no-js` and `--max-script-steps N` (1..=100,000,000, default 1,000,000), summary reports executed/error/log counts; script failures exit 1 with no output; smoke-tested inline DOM mutation changes pixels vs `--no-js`; `https://` rejected (no TLS), no cookies/external scripts/images |
+| UPUP observation contract | `crates/alphex-upup/src/lib.rs` | `rustc --test` → 7 tests passed; `no_std`; audit fixed zero provider-id acceptance |
+| Bounded online AI estimator | `crates/alphex-ai/src/lib.rs` | `rustc --test` → 9 tests passed; `no_std`; audit fixed forecast overflow saturation |
+| Linux ADI telemetry adapter | `crates/alphex-linux-adi/src/lib.rs` | `rustc --test` → 7 tests passed; audit hardened `/proc/stat` + `/proc/meminfo` parsing and non-Linux fallback |
+| Kernel-core policy primitives (allocation-free `KernelPolicy` parser + default-deny syscall policy + M8 `BOOT_KERNEL_POLICY`) | `crates/alphex-kernel-core/src/{lib.rs,policy.rs}` | `rustc --test -D warnings` → 29 tests passed (was 25; added 4 M8 boot-policy/authorization tests); `no_std`; parse/default-deny/authorize_syscall/max_user_pages/authorize_user_window/task_count/rules; `BOOT_KERNEL_POLICY` allows PID 1 `2,6,7,8,17,18`, PID 2/3 `1..=9`, `max_user_pages=512`; **wired into the M8 boot kernel** (parsed at boot, enforced after decode/memory validation before dispatch) |
+| Shared edition contracts | `crates/alphex-core/src/lib.rs` | `rustc --test` → 2 tests passed; build no longer requires `CARGO_PKG_VERSION` env |
+| Boot ELF (M8, verified in QEMU/GRUB) | `kernel/alphex-boot/`, `kernel/alphex-boot/BOOT-TEST.md` | ELF64 Multiboot1 image (`build/alphex-kernel.elf`, 1060584 bytes, SHA-256 `18c7a2d1c6fcde6e36fcd97efeff2604d667e5e1e5a07563fd7efb15c5c2a417`; embedded static user ELFs `build/user-hello.elf` 9008 bytes SHA-256 `3188c16ef65c2177991ff934c07fa529a3a0d294086592f7bce883777462de1e` and `build/user-second.elf` 8944 bytes SHA-256 `2bb2bc2b0e4a6a7762d4ef3ca54e7598da4700b64491310a385607ca101e8e5d`) with M3 features (Multiboot1 memory-map parsing, 256 KiB `.bss` heap + `GlobalAlloc` self-test, 8259 PIC remap + PIT ~100 Hz, `int3` breakpoint recovery, timer wait), M4 ring-3 bring-up (7-entry GDT + TSS, DPL=3 `int 0x80` gate), M5 native ABI v1 dispatcher (links `no_std` `alphex-abi`), M6 embedded ELF loading/validation, M7 per-process W^X page tables + round-robin scheduler, and M8: explicit `.bss`/`.ubss` zeroing in `_start`; boot Blood kernel policy parsed from `BOOT_KERNEL_POLICY` (`ALPHEX_POLICY_OK tasks=3 rules=24 max_user_pages=512`, default-deny authorization of decoded/memory-validated syscalls, `ALPHEX_POLICY_DENY pid=<n> nr=<n>` → -1); static `no_std` RAMFS backing per-process fds 3..=7 (`open`/`close`/`stat` native 32-byte ABI record/`read`/`write`, volatile 16 files/128-byte paths/4096-byte files/16 handles, `ALPHEX_RAMFS_OK files=0 handles=0`); process states `Ready`/`Running`/`Waiting`/`Exited`/`Reaped` with blocking `wait` (deferred return, `ALPHEX_WAIT_OK`) and frame reclamation into the 96-frame free list (`ALPHEX_FRAME_RECLAIM pid=3 frames=22 free=22`, `pid=2 frames=22 free=44`); three static 32 KiB ring-0 stacks `SYSCALL_STACK`/`KSTACK_P2`/`KSTACK_P3` with `TSS.rsp0` updated per switch (`ALPHEX_KSTACK_LOAD pid=2 sp0=0x1aed80`, `pid=3 sp0=0x1b6d80`); IRQ0/PIT timer preemption armed only by PID 2's policy-denied `munmap`, rewriting the live 21-qword IRQ frame and logging `ALPHEX_PREEMPT` + `ALPHEX_CR3_SWITCH`; user stack top `USER_REGION_END - 8` for SysV `RSP % 16 == 8`; ELF CR3s `0x12d000` (PID 2) / `0x143000` (PID 3); `.bss` `0x126000..0x1f8000`. **Booted in QEMU 8.2.2 + GRUB2 Multiboot1 (`q35` and `pc`, TCG)**: `/tmp/m8-serial-q35.log` (19971 bytes, 606 lines, SHA-256 `3fece4794831f4c6b3b166830fcf6fc168d41975398f7529e0abde30a651a728`) and `/tmp/m8-serial-pc.log` (20355 bytes, 618 lines, SHA-256 `e3b2cb02575071fe93be85d264867aef519249b4eda7ca852c0f28bb23ded334`) show the M8 boot prefix, exact 42-syscall trace (`seq=1..42`; seq 8/40/42 no return, seq 38 return deferred after `WAIT_OK`), 2 ELF loads (`bytes=1673`/`1167`, 2 segments each), 2 `KSTACK_LOAD` records, 3 `ProcessExit`/`UserExit` all code 0, 7 scheduler switches + 8 non-preempt CR3 switches, 2 policy denies (`(2,16)` seq 27, `(3,16)` seq 35), interleaved timer-preemption pairs only between seq 27 return and seq 39 entry (235 pairs q35: 117×2→3 + 118×3→2; 241 pairs pc: 120×2→3 + 121×3→2 in the final re-run; timing-dependent), 2 frame reclaims, `WAIT_OK waiter=2 child=3 status=0`, and `ALPHEX_SCHED_IDLE`; `alphex-boot-check` reports 12/12 image checks, all 42 markers, and accepts both logs. Limits: preemption is armed only by the built-in PID 2 `munmap` denial and round-robins PID 2/PID 3 only (no priorities/time-slice accounting); PID 1 still runs on the coarse boot 2 MiB user page with the shared initial stack; frames only from the fixed 96-frame pool (max 32 recorded per process); no demand paging/COW/`brk`/`mmap`, IPC/capability/mmap backends, persistent filesystem, realtime clock, `syscall`/`sysret` MSR path, APIC/ACPI/UEFI, drivers, SMP, or Linux/Windows/Android/macOS binary execution; blocking `wait` ignores timeout expiry once blocked and tracks one waiter/child; M7/M6/M5/M4/M3/M2 records retained in `BOOT-TEST.md` |
+| Boot image static + serial log checker | `crates/alphex-boot-check/src/*` | `rustc --test -D warnings` → 41 tests passed (was 30; updated to M8 contract); pure-Rust ELF64/Multiboot1 parser and serial-log validator; checks W^X segments, load addresses ≥1 MiB, entry in executable segment, Multiboot1 header/checksum/flags within first 8 KiB, long-mode symbols/instruction encodings, `.bss` page-table/stack layout (three 32 KiB stacks) and heap region at `0x126000..0x1f8000`, 42 embedded markers, M3/M8 serial-log markers, exact 42-syscall M8 trace (`seq=1..42` with expected returns, `cpl=3` on every entry, no return line for seq 8/40/42, deferred return of seq 38 after `WAIT_OK`), `ALPHEX_POLICY_OK`/`ALPHEX_RAMFS_OK` boot prefix, two ELF loads (`pid=2`/`pid=3`, entry `0x200000`, 2 segments, `bytes=1673`/`1167`, distinct 4 KiB-aligned nonzero CR3s), two `ALPHEX_KSTACK_LOAD` records with aligned distinct nonzero `sp0`, `ALPHEX_WX_PAGING active=1`, `ALPHEX_ELF_ENTER pid=2`, seven `ALPHEX_SCHED_SWITCH` records (five yields, wait 2→3, exit 3→2) and eight non-preempt `ALPHEX_CR3_SWITCH` records (initial ELF_ENTER plus seven scheduler switches), policy denies `(2,16)` and `(3,16)`, frame reclaims `(3,22,22)` and `(2,22,44)`, `ALPHEX_WAIT_OK waiter=2 child=3 status=0`, timing-dependent `ALPHEX_PREEMPT`/`ALPHEX_CR3_SWITCH` pairs only between the seq 27 return and seq 39 entry (each pair adjacent, both directions, at least two pairs), three `ALPHEX_PROCESS_EXIT`/`ALPHEX_USER_EXIT code=0` records `[(1,0),(3,0),(2,0)]`, `ALPHEX_P2_A/B/C`/`ALPHEX_P3_A/B/C`/RAMFS/SPIN/WAIT markers, `ALPHEX_SCHED_IDLE`, and rejects extra/unexpected lines, denied syscalls at wrong points, wrong cpl/return/pid/bytes/exit code, missing markers, load failures, exceptions/panics/bad magic; binary `alphex-boot-check <elf> [serial.log]` exits 0 on valid input and 1 on a tampered log |
+| Native syscall ABI v1 | `crates/alphex-abi/src/*`, `kernel/abi/syscall.md` | `rustc --test -D warnings` → 28 tests passed; dependency-free, `#![forbid(unsafe_code)]`; builds as `no_std` rlib for the kernel (`std` feature only for host/tests); syscall numbers 1..18, Linux-errno-matching error type (incl. `AbiError::Fault` → `EFAULT`), flags/rights/prot/map/clock types, 56-byte LE request / 8-byte response encoding, user-range/pointer/buffer validation and `UserMemory` trait; spec matches implementation. **Wired into `kernel/alphex-boot` M5–M8** via `int 0x80` dispatcher (see boot row); syscalls beyond the implemented subset return `ENOSYS` |
+| Linux x86-64 syscall translation | `crates/alphex-linux-abi/src/*`, `README.md` | `rustc --test -D warnings` → 49 tests passed (was 30; added `UnsupportedReason` categories, `TranslateError::Unsupported { number, name, reason }`, `unsupported_reason(number)`, explicit fail-closed classifications for stat/fstat/mprotect/brk/prctl/clone/execve/wait4/sockets etc.); translates Linux nr 0/1/2/3/9/11/24/39/60/228/231/257 to `alphex-abi`, re-validating translated requests; flags translated/rejected explicitly; typed `Unsupported`/`InvalidArgument`/`Fault` errors and Linux errno mapping. Model layer only; not wired into kernel/user mode and cannot execute Linux binaries |
+| Release integrity tooling (manifest/SBOM/signature) | `crates/alphex-release/src/*`, `README.md` | `rustc --test -D warnings` → 28 tests passed; dependency-free except `alphex-crypto`; `#![forbid(unsafe_code)]`; sorted canonical SHA-256 file manifests (`ALPHEX-MANIFEST-V1`), deterministic file-level CycloneDX-like SBOM (optional explicit RFC 3339 timestamp), detached Ed25519 signatures over manifest digest (`ALPHEX-SIG-V1`), strict verification with typed mismatches, CLI `manifest/sbom/sign/verify/hash`; security audit hardened `hash_file` with Linux/Android `O_NOFOLLOW | O_NONBLOCK` open + descriptor metadata re-check after hashing, re-validated directories before scanning, refused `sign` output overwriting key/manifest paths, and CLI manifest/SBOM/sign outputs now write via a same-directory `create_new` temp file + sync + atomic rename so an existing output symlink is replaced rather than followed (temp cleaned on failure); smoke-tested manifest/sbom/sign/verify ok (exit 0), tampered file detected (exit 1). Residual limits: directory traversal still path-based (symlink-swap check-to-use race on intermediate dirs), non-regular outputs fail rename only where the platform refuses replacement, concurrent same-mtime/mode in-place rewrite is best-effort; no PKI/key management, file-level SBOM only, CLI reads raw seed from local file |
+| Policy-gated system supervisor model | `crates/alphex-system/src/*`, `README.md` | `rustc --test -D warnings` → 31 tests passed (was 24; added M8 `Reaped` state, wait/reap/frame accounting helpers and audit); `#![forbid(unsafe_code)]`; composes `alphex-policy` (deny-by-default Blood policy + explicit IPC allowlist), `alphex-init` (lifecycle), `alphex-fs` (per-service workspace + `storage_bytes` quota), `alphex-kernel-core` (requested/granted capabilities, budgets), bounded IPC queues (64 msgs, 64 KiB payload), bounded immutable audit log (512 entries + drop counter); `from_blood_source` parses kernel domain policy; security audit fixed dependency capability bypass so each started service/dependency is authorized from its own runtime grant (not the requester's grant). M8 wait/reap/frame accounting are host-tested models: this crate is **not** linked into the boot kernel (the boot kernel has its own minimal scheduler/wait/reclaim implementation), spawns no OS processes, and provides no OS-level isolation |
+| No-heap ram filesystem model + M8 syscall backend | `crates/alphex-ramfs/src/lib.rs`, `README.md` | `rustc --test -D warnings` → 36 tests passed (was 32; added M8 `stat_handle`/`FileStat::encode_abi` tests); `#![forbid(unsafe_code)]`, `no_std` outside tests, no heap allocation (fixed storage: 16 files, 128-byte paths, 4096-byte files, 16 open handles); path validation, create/write/read/truncate/remove/exists/stat/list, open/read_handle/write_handle/seek_handle/close_handle, stale-handle invalidation, and 32-byte `FileStat::encode_abi` (documented as Alphex ABI layout, not Linux `struct stat`). **Wired into the M8 boot kernel** as a static `RamFs` backing per-process fds 3..7 for `open`/`close`/`stat`/`read`/`write`; still single-threaded, volatile, no symlinks/permissions/timestamps/persistence and no VFS layer |
+| Kernel primitive benchmarks
+| Blood CLI domain check | `apps/blood-cli/src/main.rs` | validated with stubbed `blood_lang`; full crate deps not fetched |
+| Master plan + ADRs | `docs/ALPHEX-MASTER-PLAN.md`, `docs/adr/` | documented |
+
+## Audit hardening summary
+
+Independent audit passes over the existing crates fixed:
+
+- **Kernel:** capability derive now requires `Rights::GRANT` on the source;
+  manually constructed IPC messages with oversized `len` clamp instead of
+  panicking; `IpcSend` checks `Rights::WRITE` before probing target task
+  existence (removes an existence oracle).
+- **Compat:** ELF64 requires a full 64-byte header with `EI_DATA == LSB`;
+  PE requires a full 24-byte signature + COFF header before arch detection,
+  preventing truncated-header architecture spoofing from being allowed.
+- **FS snapshot:** valid snapshots with slot-reused `child_id < parent_id`
+  round-trip; decode validates parent links, cycles, missing parents and
+  root-disconnected nodes; encode checks every live node reaches the root.
+- **P2P assembler:** malformed header no longer discards previously parsed
+  valid frames in the same chunk.
+- **HTTP:** strict IPv6 literal validation; reason phrases reject control
+  characters (HTAB allowed).
+- **HTML/CSS DoS:** linear-time attribute dedup, linear-time `!important`
+  stripping, and memoized selector matching (no exponential backtracking on
+  cyclic parent chains).
+- **UPUP/AI/ADI/domains:** zero provider-id rejected; forecast overflow
+  saturates instead of reporting zero; `/proc` parsers reject malformed
+  values and use `MemFree+Buffers+Cached` fallback when `MemAvailable` is
+  absent; non-Linux ADI validates snapshots; Blood domain parser uses
+  quote-aware comments, strict scalars/endpoints and rejects duplicate
+  singleton directives.
+- **Crypto:** internal constant-time review removed secret-dependent branches
+  in Ed25519 scalar helpers and hardened equality comparison; deterministic
+  property tests added. Not a formal audit.
+- **Release tooling (security pass):** `hash_file` now opens with
+  `O_NOFOLLOW | O_NONBLOCK` on Linux/Android, rejects non-regular files from
+  the opened descriptor, re-checks size/mtime/mode after hashing, and
+  `walk_dir` re-validates directories before scanning; `sign` refuses output
+  paths resolving to the key or manifest; CLI manifest/SBOM/sign outputs are
+  written atomically via `create_new` temp file + sync + rename, replacing an
+  existing output symlink entry without writing through it. Regression tests
+  added (28 tests).
+- **System supervisor (security pass):** fixed dependency capability bypass;
+  each service and each dependency is now authorized against its own granted
+  capabilities before lifecycle start. Regression tests added (24 tests after
+  M7 bounded process-table/scheduler expansion).
+- **Kernel M4/M5/M6/M7 (internal verification):** ring-3 user page requires USER
+  at PML4/PDPT while PD[0] keeps the kernel supervisor-only; syscall handler
+  enforces `CPL=3`, uses the `no_std` `alphex-abi` decoder and active-CR3
+  `KernelUserMemory` validation (PRESENT+USER at every level, 4 KiB and boot
+  2 MiB leaves, leaf read/write/execute permissions; writes to RX/R+NX user
+  pages return `EFAULT`); the M7 loader validates type/bounds/alignment/
+  overlap/W^X before allocating per-process PML4/PDPT/PD/PT tables and frames
+  from a static 96-frame zeroing pool, maps code RX, rodata R+NX, stack
+  RW+NX (EFER.NXE enabled), checks the entry leaf is executable and not
+  writable, and logs CR3 switches; scheduler switches CR3 together with the
+  saved 20-qword frame context. Limits: PID 1 runs on the boot 2 MiB user
+  page before W^X tables activate; the TSS syscall stack is shared; no
+  formal kernel security audit or user-mode privilege-escalation test has
+  been performed.
+
+
+## Not yet implemented / known limitations
+
+- **Kernel image is still bring-up only (M7):** serial output, GDT/IDT,
+  1 GiB identity paging, Multiboot1 memory-map parsing, 256 KiB static heap
+  with self-test, PIC/PIT IRQs, breakpoint recovery, a 7-entry GDT + TSS,
+  minimal ring-3 execution, a native ABI v1 `int 0x80` dispatcher for
+  `write`/`read(fd 0)`/`getpid`/`exit`/`yield`/`wait`/`clock`/`debug_log`
+  (`open`/`close`/`stat`/`ipc_*`/`cap_*`/`mmap`/`munmap` return `ENOSYS`),
+  embedded static ELF loading, per-process page tables with 4 KiB W^X/NX
+  mappings, and cooperative round-robin scheduling of PID 2 and PID 3 on
+  separate CR3s exist in `kernel/alphex-boot` and were booted in QEMU. Still
+  missing from the image: preemptive/timer-driven scheduling (only
+  cooperative `yield`/`exit` switch), frame freeing/reuse, demand paging/COW,
+  page-fault-driven `brk`/`mmap`, per-process kernel/TSS stacks, APIC,
+  ACPI/UEFI handoff, drivers, filesystem/IPC/capability/blocking-wait
+  backends, `syscall`/`sysret` MSR entry, realtime clock, and Blood kernel
+  policy enforcement. M7 limits: only two embedded static ELF layouts from a
+  fixed 96-frame pool with no argv/envp; PID 1 runs on the coarse 2 MiB boot
+  user page before W^X tables activate; the TSS syscall stack is shared; the
+  host-testable `alphex-kernel` crate's other modules (only `elf` and
+  `uservm` are linked) as well as the host-tested `alphex-kernel-core`
+  policy and `alphex-ramfs` modules are not wired into the image.
+- **Boot test scope:** M7 was verified on QEMU 8.2.2 TCG (`q35`/`pc`) via
+  GRUB2 Multiboot1 (`BOOT-TEST.md`); not tested on physical hardware, UEFI,
+  KVM acceleration, SMP, exception handlers other than the `#BP` probe,
+  ring-3 I/O permission enforcement, interrupt/heap stress, malformed-ELF/
+  syscall fuzzing, bad-pointer races across CR3 switches, user page-fault
+  handling, preemptive scheduling, or adversarial process isolation
+  (e.g. attempts to read another process's physical frames). QEMU/GRUB tooling
+  lives only in `/tmp` and is not committed or system-installed.
+- **Crypto:** not a formal side-channel audit; safe-Rust constant-time
+  behavior is not assembly-verified; no secret zeroization; no SIMD/parallel
+  acceleration; property tests are deterministic, not coverage-guided
+  fuzzing. Production use requires independently audited crates. The
+  `benchmarks/CRYPTO-BASELINE.md` numbers are single-host internal baseline
+  values only.
+- **Secure channel/transport:** wired through `alphex-transport` with
+  blocking `TcpTransport` and in-memory `MemoryTransport`, including
+  `alphex-p2p` framing and `alphex-identity` TrustStore; not wired to kernel
+  sockets or NIC drivers; no async runtime, TLS, rekeying, session
+  resumption, or graceful close; protocol not formally audited; callers must
+  supply fresh secure randomness.
+- **Blood Browser:** inline JS (`alphex-js`, 78 tests) runs against a DOM
+  subset before CSS/layout/paint in `alphex-browser-engine` (73 tests) and
+  the CLI (60 tests), with a page-wide step budget and fail-closed errors;
+  `createElement`/`appendChild`/`removeChild` and `document.title` metadata
+  (not synced back to the `<title>` node or surfaced by the CLI) exist.
+  Limits: no `document.body`, `querySelector`, text nodes, `innerHTML`,
+  events, timers, network APIs, external `<script src>` fetching, regex,
+  classes, async, modules, or browser storage; no images, gradients,
+  shadows, text decorations, or real web font files; dashed/dotted/double
+  borders paint solid; border color is one resolved color per box; font is
+  bitmap (ASCII + Latin-1 + selected Unicode); no float/flex/grid layout. CLI
+  fetches plain HTTP only (no TLS), no cookies.
+- **Blood policy enforcement daemon in kernel/services:** `alphex-system` is
+  an in-process policy-gated supervisor model (31 tests, including bounded
+  process table/round-robin scheduler simulation and M8 `Reaped`/wait/reap/
+  frame-accounting helpers); it is not linked into the boot kernel, spawns no
+  OS processes, and provides no OS-level isolation. In contrast,
+  `alphex-kernel-core` policy (29 tests, including `BOOT_KERNEL_POLICY`) and
+  `alphex-ramfs` (36 tests) are `no_std` models now **wired into the M8 boot
+  kernel** (parsed/enforced at boot and syscall dispatch; static RAMFS backing
+  per-process fds 3..=7). Kernel policy still has no daemon, dynamic policy
+  reload, per-object capability backend, or formal audit; `max_user_pages` is
+  parsed/logged but mappings remain the fixed 512-page window.
+- **Drivers and real storage/network transport** (virtio, block/network
+  devices, filesystem persistence)
+- **Compatibility layers:** `alphex-compat` is a decision planner plus a
+  static ELF64 loader *plan* (`linux_loader.rs`; rejects dynamic `PT_INTERP`,
+  maps nothing, spawns nothing), `alphex-abi` is the native syscall contract
+  now linked into the M5–M8 kernel image, and `alphex-linux-abi` translates
+  a subset of Linux x86-64 syscalls into that contract and classifies
+  unsupported numbers with typed reasons (49 tests; model layer only, not
+  wired into kernel/user mode). The M8 kernel loader uses
+  `alphex_kernel::elf::parse_elf64` plus `alphex_kernel::uservm` for its two
+  embedded static user ELFs, not the `linux_loader.rs` plan. There is no
+  Linux binary execution, no Windows / Android / macOS syscall translation or
+  binary execution, and the kernel ring-3 programs do not use
+  `alphex-linux-abi`.
+
+- **AARI/UPUP/DSA production integration and trained models**
+- **Release engineering:** `alphex-release` provides manifest/SBOM/Ed25519
+  signing tooling (28 tests, CLI smoke-tested), but no signed release
+  artifacts/provenance have been produced, and there is no PKI/key management,
+  transparency log, reproducible-build verification, or hardware
+  qualification. Residual race limits: path-based directory scan, atomic
+  same-directory temp+rename CLI outputs (existing symlink replaced, not
+  followed; intermediate directory symlink-swap race remains), and
+  best-effort concurrent modification detection.
+
+- **Full workspace Cargo build:** not verified offline because
+  `blood-lang`/`desktop`/`bloodd` dependencies (`serde`, `sha2`,
+  `ed25519-dalek`, `hex`, `eframe`, `reqwest`, etc.) are not cached.
+
+## Comparison / superiority rule
+
+Current repository state cannot support any superiority claim over another OS.
+See `benchmarks/README.md` for the reproducible benchmark protocol,
+`benchmarks/BASELINE.md` and `benchmarks/CRYPTO-BASELINE.md` for internal
+single-host baselines, and `docs/ALPHEX-MASTER-PLAN.md` for acceptance gates.
+Future comparisons require the same named hardware, same workload, raw logs,
+medians/p95 and failure cases.

@@ -1,0 +1,470 @@
+# Alphex OS kernel boot test (QEMU + GRUB2 Multiboot1)
+
+Status: **M8 image verified in emulation on 2027-01-01** on both `q35` and `pc`
+machines (TCG). The M7, M6, M5, M4, M3 and M2 boot records are retained below
+as historical evidence; the current `crates/alphex-boot-check` accepts the M8
+log format only.
+
+## Current M8 boot record (kernel policy, RAMFS, waits, preemption, per-process stacks)
+
+### Artifacts
+
+| Artifact | SHA-256 |
+|---|---|
+| `kernel/alphex-boot/build/alphex-kernel.elf` (1060584 bytes, M8) | `18c7a2d1c6fcde6e36fcd97efeff2604d667e5e1e5a07563fd7efb15c5c2a417` |
+| `kernel/alphex-boot/build/user-hello.elf` (9008 bytes, PID 2 ELF) | `3188c16ef65c2177991ff934c07fa529a3a0d294086592f7bce883777462de1e` |
+| `kernel/alphex-boot/build/user-second.elf` (8944 bytes, PID 3 ELF) | `2bb2bc2b0e4a6a7762d4ef3ca54e7598da4700b64491310a385607ca101e8e5d` |
+| `/tmp/alphex.iso` (3887104 bytes, GRUB2 Multiboot1 ISO built in `/tmp`) | `1f641c7fc96b961edf93790f86302f3ae590d7c4b3c28c599dd63e09d245ea62` |
+| `/tmp/m8-serial-q35.log` (19971 bytes, 606 lines) | `3fece4794831f4c6b3b166830fcf6fc168d41975398f7529e0abde30a651a728` |
+| `/tmp/m8-serial-pc.log` (20355 bytes, 618 lines) | `e3b2cb02575071fe93be85d264867aef519249b4eda7ca852c0f28bb23ded334` |
+
+Kernel build:
+
+```bash
+RUSTC=/home/oracusai_nepsenx/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rustc \
+  bash kernel/alphex-boot/build.sh
+```
+
+This builds `user-hello.elf`, `user-second.elf`, `libalphex_abi.rlib`,
+`libalphex_kernel.rlib`, `libalphex_kernel_core.rlib`,
+`libalphex_ramfs.rlib`, and `alphex-kernel.elf` in `kernel/alphex-boot/build/`
+with the direct toolchain and no external crates. `.bss` spans
+`0x126000..0x1f8000` (heap at `0x1b7000`, 96-frame pool at `0x12d000`),
+ending below the 2 MiB boundary used for the supervisor kernel mapping. The
+image contains three static 32 KiB ring-0 stacks (`SYSCALL_STACK`,
+`KSTACK_P2`, `KSTACK_P3`); the two ELF stack tops load as `0x1aed80`
+(PID 2) and `0x1b6d80` (PID 3) in this build. Two M8 boot fixes are visible
+in the image: `_start` explicitly zeroes `.bss` and `.ubss`, and the user ELF
+stack top is `USER_REGION_END - 8` for System V AMD64 `RSP % 16 == 8`
+alignment.
+
+### Environment
+
+The host did not have `qemu-system-x86_64`, `grub-mkrescue`, or `xorriso`
+installed as system packages. Ubuntu 24.04 (noble) packages were downloaded
+with `apt-get download` into `/tmp/qemu-debs` and unpacked with `dpkg-deb -x`
+into `/tmp/qemu-root` only (ephemeral, not system-installed):
+
+- QEMU 8.2.2 (`1:8.2.2+ds-0ubuntu1.20`): `qemu-system-x86`,
+  `qemu-system-common`, `qemu-system-data`
+- firmware/ROMs: `seabios`, `ipxe-qemu` (ROMs copied into
+  `/tmp/qemu-root/usr/share/qemu`)
+- GRUB/ISO tools: `grub-common`, `grub-pc-bin`, `xorriso`, `mtools`
+- shared libraries: `libfdt1`, `libpmem1`, `libnuma1`, `librdmacm1t64`,
+  `libibverbs1`, `libslirp0`, `liburing2`, `libfuse3-3`, `libaio1t64`,
+  `libefivar1t64`, `libefiboot1t64`, `libisofs6t64`, `libisoburn1t64`,
+  `libburn4t64`, `libndctl6`, `libdaxctl1`, `libnl-route-3-200`
+
+Bootable ISO (created in `/tmp/alphex-iso` + `/tmp/alphex.iso`, not
+committed):
+
+```text
+/boot/alphex-kernel.elf
+/boot/grub/grub.cfg:
+    set timeout=0
+    set default=0
+    menuentry "Alphex OS" {
+        multiboot /boot/alphex-kernel.elf
+        boot
+    }
+```
+
+```bash
+R=/tmp/qemu-root
+export LD_LIBRARY_PATH=$R/usr/lib/x86_64-linux-gnu:$R/usr/lib:$R/lib/x86_64-linux-gnu
+export PATH=$R/usr/bin:$PATH
+grub-mkrescue -d $R/usr/lib/grub/i386-pc --locales="" --themes="" --fonts="" \
+  --modules="biosdisk iso9660 part_msdos multiboot normal configfile" \
+  -o /tmp/alphex.iso /tmp/alphex-iso
+```
+
+### Commands and observed results
+
+```bash
+R=/tmp/qemu-root
+export LD_LIBRARY_PATH=$R/usr/lib/x86_64-linux-gnu:$R/usr/lib:$R/lib/x86_64-linux-gnu
+export QEMU_MODULE_DIR=$R/usr/lib/x86_64-linux-gnu/qemu
+timeout 20 $R/usr/bin/qemu-system-x86_64 -L $R/usr/share/qemu \
+  -machine q35 -cdrom /tmp/alphex.iso -boot d \
+  -serial file:/tmp/m8-serial-q35.log -display none -no-reboot -m 128M
+```
+
+The same ISO was booted with `-machine pc` (`/tmp/m8-serial-pc.log`). Both
+runs were stopped by the external `timeout 20` after the kernel halted with
+interrupts disabled at `ALPHEX_SCHED_IDLE` (exit status 124, expected). The
+two logs differ in `usable_kib=130555` (`q35`) vs `130559` (`pc`), in the
+number of timer-preemption pairs (235 vs 241 in the final re-run,
+timing-dependent), and therefore in total line count/bytes. Every other
+boot-contract line is identical.
+
+Abridged `q35` serial capture (`/tmp/m8-serial-q35.log`; **235
+`ALPHEX_PREEMPT` + `ALPHEX_CR3_SWITCH` pairs are interleaved throughout the
+region between the `seq=27` return (line 88) and the `seq=39` entry (line 588)
+— raw lines 89..584 contain the pairs mixed with the seq=28..38 lines — and
+are omitted below; all 136 other lines are shown in order**):
+
+```text
+ALPHEX_BOOT magic=0x2badb002 mbi=0x10000
+ALPHEX_MEMORY_MAP regions=2 usable_kib=130555
+ALPHEX_HEAP_OK heap_kib=256 reused=2
+ALPHEX_POLICY_OK tasks=3 rules=24 max_user_pages=512
+ALPHEX_RAMFS_OK files=0 handles=0
+ALPHEX_BREAKPOINT_RECOVERED
+ALPHEX_TIMER_OK ticks=3
+ALPHEX_BOOT_OK
+ALPHEX_USER_ENTER
+ALPHEX_USER_SYSCALL seq=1 nr=2 cpl=3
+ALPHEX_USER_MODE
+ALPHEX_SYSCALL_RETURN seq=1 nr=2 ret=17
+ALPHEX_USER_SYSCALL seq=2 nr=6 cpl=3
+ALPHEX_SYSCALL_RETURN seq=2 nr=6 ret=1
+ALPHEX_USER_SYSCALL seq=3 nr=17 cpl=3
+ALPHEX_SYSCALL_RETURN seq=3 nr=17 ret=0
+ALPHEX_USER_SYSCALL seq=4 nr=18 cpl=3
+ALPHEX_USER_LOG ALPHEX_USER_DEBUG
+ALPHEX_SYSCALL_RETURN seq=4 nr=18 ret=0
+ALPHEX_USER_SYSCALL seq=5 nr=2 cpl=3
+ALPHEX_SYSCALL_RETURN seq=5 nr=2 ret=-14
+ALPHEX_USER_SYSCALL seq=6 nr=2 cpl=3
+ALPHEX_SYSCALL_RETURN seq=6 nr=2 ret=-22
+ALPHEX_USER_SYSCALL seq=7 nr=99 cpl=3
+ALPHEX_SYSCALL_RETURN seq=7 nr=99 ret=-38
+ALPHEX_USER_SYSCALL seq=8 nr=7 cpl=3
+ALPHEX_PROCESS_EXIT pid=1 code=0
+ALPHEX_USER_EXIT code=0
+ALPHEX_ELF_LOAD pid=2 entry=0x200000 segments=2 bytes=1673 cr3=0x12d000
+ALPHEX_ELF_LOAD pid=3 entry=0x200000 segments=2 bytes=1167 cr3=0x143000
+ALPHEX_KSTACK_LOAD pid=2 sp0=0x1aed80
+ALPHEX_KSTACK_LOAD pid=3 sp0=0x1b6d80
+ALPHEX_WX_PAGING active=1
+ALPHEX_ELF_ENTER pid=2
+ALPHEX_CR3_SWITCH pid=2 cr3=0x12d000
+ALPHEX_USER_SYSCALL seq=9 nr=2 cpl=3
+ALPHEX_P2_A
+ALPHEX_SYSCALL_RETURN seq=9 nr=2 ret=12
+ALPHEX_USER_SYSCALL seq=10 nr=8 cpl=3
+ALPHEX_SYSCALL_RETURN seq=10 nr=8 ret=0
+ALPHEX_SCHED_SWITCH from=2 to=3 reason=yield
+ALPHEX_CR3_SWITCH pid=3 cr3=0x143000
+ALPHEX_USER_SYSCALL seq=11 nr=2 cpl=3
+ALPHEX_P3_A
+ALPHEX_SYSCALL_RETURN seq=11 nr=2 ret=12
+ALPHEX_USER_SYSCALL seq=12 nr=8 cpl=3
+ALPHEX_SYSCALL_RETURN seq=12 nr=8 ret=0
+ALPHEX_SCHED_SWITCH from=3 to=2 reason=yield
+ALPHEX_CR3_SWITCH pid=2 cr3=0x12d000
+ALPHEX_USER_SYSCALL seq=13 nr=2 cpl=3
+ALPHEX_P2_B
+ALPHEX_SYSCALL_RETURN seq=13 nr=2 ret=12
+ALPHEX_USER_SYSCALL seq=14 nr=8 cpl=3
+ALPHEX_SYSCALL_RETURN seq=14 nr=8 ret=0
+ALPHEX_SCHED_SWITCH from=2 to=3 reason=yield
+ALPHEX_CR3_SWITCH pid=3 cr3=0x143000
+ALPHEX_USER_SYSCALL seq=15 nr=2 cpl=3
+ALPHEX_P3_B
+ALPHEX_SYSCALL_RETURN seq=15 nr=2 ret=12
+ALPHEX_USER_SYSCALL seq=16 nr=8 cpl=3
+ALPHEX_SYSCALL_RETURN seq=16 nr=8 ret=0
+ALPHEX_SCHED_SWITCH from=3 to=2 reason=yield
+ALPHEX_CR3_SWITCH pid=2 cr3=0x12d000
+ALPHEX_USER_SYSCALL seq=17 nr=2 cpl=3
+ALPHEX_P2_C
+ALPHEX_SYSCALL_RETURN seq=17 nr=2 ret=12
+ALPHEX_USER_SYSCALL seq=18 nr=6 cpl=3
+ALPHEX_SYSCALL_RETURN seq=18 nr=6 ret=2
+ALPHEX_USER_SYSCALL seq=19 nr=3 cpl=3
+ALPHEX_SYSCALL_RETURN seq=19 nr=3 ret=3
+ALPHEX_USER_SYSCALL seq=20 nr=2 cpl=3
+ALPHEX_SYSCALL_RETURN seq=20 nr=2 ret=18
+ALPHEX_USER_SYSCALL seq=21 nr=3 cpl=3
+ALPHEX_SYSCALL_RETURN seq=21 nr=3 ret=4
+ALPHEX_USER_SYSCALL seq=22 nr=5 cpl=3
+ALPHEX_SYSCALL_RETURN seq=22 nr=5 ret=0
+ALPHEX_USER_SYSCALL seq=23 nr=1 cpl=3
+ALPHEX_SYSCALL_RETURN seq=23 nr=1 ret=18
+ALPHEX_USER_SYSCALL seq=24 nr=4 cpl=3
+ALPHEX_SYSCALL_RETURN seq=24 nr=4 ret=0
+ALPHEX_USER_SYSCALL seq=25 nr=4 cpl=3
+ALPHEX_SYSCALL_RETURN seq=25 nr=4 ret=0
+ALPHEX_USER_SYSCALL seq=26 nr=2 cpl=3
+ALPHEX_P2_FS_OK
+ALPHEX_SYSCALL_RETURN seq=26 nr=2 ret=16
+ALPHEX_USER_SYSCALL seq=27 nr=16 cpl=3
+ALPHEX_POLICY_DENY pid=2 nr=16
+ALPHEX_SYSCALL_RETURN seq=27 nr=16 ret=-1
+# --- 235 ALPHEX_PREEMPT / ALPHEX_CR3_SWITCH pairs are omitted from this region ---
+# q35: 117 x "PREEMPT from=2 to=3", 118 x "PREEMPT from=3 to=2"; each pair
+# logs "ALPHEX_PREEMPT ..." immediately followed by the switched-to
+# "ALPHEX_CR3_SWITCH pid=<b> cr3=0x<hex>". In the raw log they are interleaved
+# with the seq=28..38 lines below, all after seq=27's return line and before
+# seq=39's entry line.
+ALPHEX_USER_SYSCALL seq=28 nr=2 cpl=3
+ALPHEX_P3_C
+ALPHEX_SYSCALL_RETURN seq=28 nr=2 ret=12
+ALPHEX_USER_SYSCALL seq=29 nr=6 cpl=3
+ALPHEX_SYSCALL_RETURN seq=29 nr=6 ret=3
+ALPHEX_USER_SYSCALL seq=30 nr=3 cpl=3
+ALPHEX_SYSCALL_RETURN seq=30 nr=3 ret=3
+ALPHEX_USER_SYSCALL seq=31 nr=2 cpl=3
+ALPHEX_SYSCALL_RETURN seq=31 nr=2 ret=13
+ALPHEX_USER_SYSCALL seq=32 nr=5 cpl=3
+ALPHEX_SYSCALL_RETURN seq=32 nr=5 ret=0
+ALPHEX_USER_SYSCALL seq=33 nr=4 cpl=3
+ALPHEX_SYSCALL_RETURN seq=33 nr=4 ret=0
+ALPHEX_USER_SYSCALL seq=34 nr=2 cpl=3
+ALPHEX_P3_FS_OK
+ALPHEX_SYSCALL_RETURN seq=34 nr=2 ret=16
+ALPHEX_USER_SYSCALL seq=35 nr=16 cpl=3
+ALPHEX_POLICY_DENY pid=3 nr=16
+ALPHEX_SYSCALL_RETURN seq=35 nr=16 ret=-1
+ALPHEX_USER_SYSCALL seq=36 nr=2 cpl=3
+ALPHEX_P2_SPIN
+ALPHEX_SYSCALL_RETURN seq=36 nr=2 ret=15
+ALPHEX_USER_SYSCALL seq=37 nr=8 cpl=3
+ALPHEX_SYSCALL_RETURN seq=37 nr=8 ret=0
+ALPHEX_SCHED_SWITCH from=2 to=3 reason=yield
+ALPHEX_CR3_SWITCH pid=3 cr3=0x143000
+ALPHEX_USER_SYSCALL seq=38 nr=9 cpl=3
+ALPHEX_SCHED_SWITCH from=2 to=3 reason=wait
+ALPHEX_CR3_SWITCH pid=3 cr3=0x143000
+ALPHEX_USER_SYSCALL seq=39 nr=2 cpl=3
+ALPHEX_P3_SPIN
+ALPHEX_SYSCALL_RETURN seq=39 nr=2 ret=15
+ALPHEX_USER_SYSCALL seq=40 nr=7 cpl=3
+ALPHEX_PROCESS_EXIT pid=3 code=0
+ALPHEX_USER_EXIT code=0
+ALPHEX_SCHED_SWITCH from=3 to=2 reason=exit
+ALPHEX_CR3_SWITCH pid=2 cr3=0x12d000
+ALPHEX_FRAME_RECLAIM pid=3 frames=22 free=22
+ALPHEX_WAIT_OK waiter=2 child=3 status=0
+ALPHEX_SYSCALL_RETURN seq=38 nr=9 ret=0
+ALPHEX_USER_SYSCALL seq=41 nr=2 cpl=3
+ALPHEX_P2_WAIT_OK
+ALPHEX_SYSCALL_RETURN seq=41 nr=2 ret=18
+ALPHEX_USER_SYSCALL seq=42 nr=7 cpl=3
+ALPHEX_PROCESS_EXIT pid=2 code=0
+ALPHEX_USER_EXIT code=0
+ALPHEX_FRAME_RECLAIM pid=2 frames=22 free=44
+ALPHEX_SCHED_IDLE
+```
+
+The `#` summary lines above are documentation annotations, not serial output.
+In the raw `q35` log, lines 89..584 hold the 235 preemption pairs interleaved
+with the seq=28..38 lines; the capture has 606 lines in total. The `pc`
+capture has 618 lines with 241 pairs (120 × 2→3, 121 × 3→2), also spanning
+lines 89..596 with seq=28..38 in between.
+
+What the log shows:
+
+- Boot stub explicitly zeroed `.bss`/`.ubss` and enabled PAE, SSE, `EFER.LME`,
+  `EFER.NXE` and paging; M3 checks (memory map, 256 KiB heap self-test, `int3`
+  recovery, PIC/PIT 3 ticks) passed. The M8 boot prefix parsed the Blood kernel
+  policy from `BOOT_KERNEL_POLICY` (`tasks=3 rules=24 max_user_pages=512`) and
+  initialized the empty static RAMFS (`files=0 handles=0`).
+- The built-in PID 1 ring-3 self-test ran on the boot page tables (8 syscalls
+  at `CPL=3`, including `ALPHEX_USER_MODE`, the `EFAULT`/`EINVAL`/`ENOSYS`
+  error checks, and `exit(0)`).
+- On PID 1 exit 0 the kernel parsed the two embedded static `ET_EXEC` ELFs,
+  built a separate address space for each from the static 96-frame 4 KiB pool
+  (PML4 `0x12d000` for PID 2, `0x143000` for PID 3), validated W^X and mapped
+  4 KiB pages with NX (`code` RX, `rodata` R+NX, 16-page stack RW+NX), loaded
+  distinct 32 KiB kernel stacks (`sp0=0x1aed80`, `sp0=0x1b6d80`), and logged
+  both `ALPHEX_ELF_LOAD` records (2 segments, 1673/1167 file bytes, entry
+  `0x200000`), `ALPHEX_WX_PAGING active=1`, `ALPHEX_ELF_ENTER pid=2`, and the
+  initial `ALPHEX_CR3_SWITCH`.
+- PID 2 and PID 3 interleaved `A`/`B`/`C` writes and cooperative `yield`
+  switches (`seq=9..17`, `getpid` 2/3 at `seq=18`/`seq=29`). PID 2 then
+  exercised the RAMFS syscall backend: `open("/hello.txt", 14)` → fd 3
+  (`seq=19`), `write(fd 3, 18)` → 18 (`seq=20`), read-only `open` → fd 4
+  (`seq=21`), `stat(fd 4)` → 0 (validated 32-byte native record: version 1,
+  kind 1, size 18, zero reserved fields) (`seq=22`), `read(fd 4, 18)` → 18
+  matching `ALPHEX_RAMFS_DATA\n` (`seq=23`), `close(4)`/`close(3)` → 0
+  (`seq=24..25`), and `write("ALPHEX_P2_FS_OK\n")` → 16 (`seq=26`).
+- `seq=27` called `munmap(0x200000, 4096)`: decode and memory validation
+  passed, then the boot kernel policy denied PID 2 syscall 16
+  (`ALPHEX_POLICY_DENY pid=2 nr=16`) with result -1. This armed timer
+  preemption. PID 2 entered its busy spin; the PIT IRQ0 handler preempted
+  between PID 2 and PID 3 for 235 logged pairs on `q35` (241 on `pc`), each
+  `ALPHEX_PREEMPT ...` followed immediately by `ALPHEX_CR3_SWITCH`, in both
+  directions, only within the interval between the `seq=27` return and the
+  `seq=39` entry. PID 3 concurrently ran `seq=28..35`: `P3_C`, `getpid` → 3,
+  `open("/p3.txt", 14)` → fd 3, `write` 13 bytes, `stat` → 0 (kind 1, size
+  13), `close` → 0, `write("ALPHEX_P3_FS_OK\n")` → 16, and its own
+  policy-denied `munmap` (`seq=35`: `ALPHEX_POLICY_DENY pid=3 nr=16`, ret -1).
+- Both processes completed their spins and logged `P2_SPIN`/`P3_SPIN` despite
+  preemption. PID 2 yielded (`seq=37`), then called `wait(3, 1000)` (`seq=38`):
+  the scheduler saved PID 2's frame with `rax=0`, marked it `Waiting`, and
+  switched 2→3 with `reason=wait` without emitting the return line yet. PID 3
+  wrote `P3_SPIN` (`seq=39`, ret 15), exited 0 (`seq=40`), and the scheduler
+  switched 3→2 (`reason=exit`), reclaimed PID 3's 22 frames
+  (`ALPHEX_FRAME_RECLAIM pid=3 frames=22 free=22`), marked it `Reaped`, logged
+  `ALPHEX_WAIT_OK waiter=2 child=3 status=0`, emitted the deferred
+  `ALPHEX_SYSCALL_RETURN seq=38 nr=9 ret=0`, and resumed PID 2.
+- PID 2 wrote `ALPHEX_P2_WAIT_OK` (`seq=41`, ret 18), exited 0 (`seq=42`), and
+  with no `Ready` peer left the kernel reclaimed its 22 frames
+  (`ALPHEX_FRAME_RECLAIM pid=2 frames=22 free=44`), marked it `Reaped`, logged
+  `ALPHEX_SCHED_IDLE`, and halted with interrupts disabled.
+
+### Static + log verification
+
+`crates/alphex-boot-check` (41 unit tests, `-D warnings` clean) was rebuilt
+with the direct `rustc` and run against the captured real M8 logs:
+
+```bash
+/tmp/alphex-boot-check-m8 kernel/alphex-boot/build/alphex-kernel.elf /tmp/m8-serial-q35.log
+/tmp/alphex-boot-check-m8 kernel/alphex-boot/build/alphex-kernel.elf /tmp/m8-serial-pc.log
+```
+
+Result for both captures: **12/12 image checks passed** (ELF64 EXEC with 5
+loadable segments, W^X, load addresses above 1 MiB, entry in executable
+segment, Multiboot1 header/checksum/flags, long-mode stub symbols/encodings,
+`.bss` page-table/stack and heap layout at `0x126000..0x1f8000`, all 42
+embedded markers) and `[PASS] serial-log`:
+
+```text
+q35: magic=0x2badb002 mbi=0x10000 boot_ok=true regions=2 usable_kib=130555
+     heap_kib=256 reused=2 timer_ticks=3 breakpoint_recovered=true
+     user_mode=true user_payload=true user_exit=0 abi_syscalls=42
+     elf_entry=0x200000 elf_segments=2 elf_bytes=1673 elf_payload=true
+     process_exits=3 elf_processes=2 sched_switches=7 cr3_switches=7
+     wx_paging=true policy_denies=2 preempt_switches=235 frame_reclaims=2
+     wait_ok=true kstack_loads=2
+pc:  same except usable_kib=130559 and preempt_switches=241
+```
+
+The checker validates the exact 42-syscall trace (seq 1..42; seq 8/40/42 have
+no return line; seq 38's return is deferred until after `WAIT_OK`), all 42
+embedded markers, three `ProcessExit`/`UserExit` records all code 0
+(`(1,0)`, `(3,0)`, `(2,0)`), two ELF loads with distinct 4 KiB-aligned
+non-zero CR3s, two `KSTACK_LOAD` records with aligned distinct non-zero `sp0`,
+seven `SCHED_SWITCH` records (five yields, wait 2→3, exit 3→2), eight
+non-preempt CR3 switches (initial ELF entry plus the seven scheduler
+switches), policy denies at `(pid=2, nr=16)` and `(pid=3, nr=16)`, frame
+reclaims `(pid=3, frames=22, free=22)` and `(pid=2, frames=22, free=44)`,
+`WAIT_OK` before the deferred `seq=38` return, preemption pairs only between
+the `seq=27` return and `seq=39` entry (each pair consecutive
+`PREEMPT`+`CR3_SWITCH`, at least two pairs, both directions; the exact count
+is timing-dependent and reported as `preempt_switches`), and rejects trailing
+or unexpected lines after `ALPHEX_SCHED_IDLE`, denies, panics, exceptions, or
+load failures.
+
+## Historical record: M7 image (per-process page tables, cooperative scheduling)
+
+M7 artifacts: kernel `build/alphex-kernel.elf` 960288 bytes SHA-256
+`762e3ee23493074f3488a200342b8eade359606209ce08fa64ebc380d88c5cc6`;
+`user-hello.elf` 8768 bytes SHA-256
+`f8b88a7edac0732091613fb1c833f1644e5ae233c5b523b5d83d8704cecba30b`;
+`user-second.elf` 8768 bytes SHA-256
+`5039aa085b981e90ced1b22f273551ced2789896c6739565c57483f23c06cafe`;
+ISO 3786752 bytes SHA-256
+`87f9a342301fa62fa0cee030ec6effa49c5127eee2c6d31f4b645c73706c9f01`;
+q35 log 2756 bytes SHA-256
+`bbe8f7a68b347e51c71415507570d363a200c1a811b5ef019180dd22781c884b`;
+pc log 2756 bytes SHA-256
+`f4b60c4a4aa0467ec8020f94124229c30bc07b71e5d4dd5dbd0855101fdd7cd5`.
+
+The M7 log had 22 syscalls, 2 ELF loads, 3 exits, 5 cooperative scheduler
+switches, 5 CR3 switches, and `ALPHEX_SCHED_IDLE` with no preemption, RAMFS,
+wait/reap, or policy markers; the M7 checker reported 12/12 image checks and
+30 tests. M7 limits: cooperative scheduling only, frames never freed/reused,
+shared TSS syscall stack, no kernel policy enforcement or RAMFS syscalls.
+
+## Historical record: M6 image (embedded ELF, sequential PID 1 -> PID 2)
+
+M6 artifacts: kernel `build/alphex-kernel.elf` 946408 bytes SHA-256
+`030465ae8205bab88464b5bcf7cede047f10b126876a2ab401913f1f6c831a5e`;
+`user-hello.elf` 8752 bytes SHA-256
+`8ba4b00bc7f5a451937f5890627b98f6262f836ff04144bc3440b99d98a666de`;
+ISO 3774464 bytes SHA-256
+`24a8a5e5293e9ccc240438f847ac89097468a16b094295e4bb67bd51550aa08d`;
+q35 log 1249 bytes SHA-256
+`1d2e6e7e921f70bb02a72f09e71570c8393d677c926345e3bca01d601611a7f5`;
+pc log 1249 bytes SHA-256
+`64cf9567763d99b2d3c6f631ca756483a7f68a745e4fb75a87a536d6e555ef42`.
+
+The M6 serial log contained the same boot header and PID 1 sequence 1..8,
+followed by `ALPHEX_ELF_LOAD pid=2 entry=0x200000 segments=2 bytes=183`,
+`ALPHEX_ELF_ENTER pid=2`, the ELF's `write` (`ALPHEX_ELF_PROCESS`, 19 bytes),
+`getpid` returning 2, and `exit(0)` with `ALPHEX_SCHED_IDLE` absent (the
+kernel halted immediately after PID 2 exit). The M6 checker reported 12/12
+image checks and 11 syscalls, 2 exits, 20 markers. M6 limits: both processes
+shared one coarse writable 2 MiB user page (PD[1]); no scheduler, no
+per-process page tables, no runtime NX/W^X.
+
+## Historical record: M5 image (ABI v1 dispatcher)
+
+The M5 image (SHA-256
+`d231c291339b7027aa2c0f5d70f5da2c3f0ae322f98fa7d25b87dd6daa9ea02f`,
+919216 bytes) was booted through GRUB2 Multiboot1 on QEMU 8.2.2 (`q35` and
+`pc`, TCG). Its serial logs (`/tmp/m5-serial-q35.log` 866 bytes SHA-256
+`8e4634683fb844563234adf01cd524c13a44350ca0fcc680f50293cc3c3d200d`,
+`/tmp/m5-serial-pc.log` SHA-256
+`bcbcef4a35f94b3bdf8e2c9a3d24351874f689a50ade61a93621eec5d512d86f`)
+showed the same M3 lines, the 8-syscall PID 1 ABI trace (write/getpid/clock/
+debug_log/EFAULT/EINVAL/ENOSYS/exit), and `ALPHEX_USER_EXIT code=0`. There was
+no second process or embedded ELF; the M6/M7/M8 checker rejects M5 logs.
+
+## Historical record: M4 image
+
+The M4 image (SHA-256
+`e107b2f76edac0b7b04719b46d2427b606b5a828fb04fbf97c9c008aed13a822`,
+882192 bytes) was booted on QEMU 8.2.2 (`q35` and `pc`, TCG) and produced
+`ALPHEX_USER_ENTER`, `ALPHEX_USER_SYSCALL nr=1 cpl=3`, `ALPHEX_USER_MODE`,
+`ALPHEX_USER_SYSCALL nr=2 cpl=3`, and `ALPHEX_USER_EXIT code=0` with only the
+two test syscalls `write`/`exit`. That evidence does not cover the M5/M6/M7/M8
+ABI dispatcher or ELF processes.
+
+## Historical record: M3 image
+
+The M3 image (SHA-256
+`b7f51a15db6859ac40fcc6c413309305e8e3ede7b2de6c3f48d873aff64a0144`,
+877520 bytes) was booted through GRUB2 Multiboot1 on QEMU 8.2.2 (`q35` and
+`pc`, TCG) and produced `ALPHEX_MEMORY_MAP`, `ALPHEX_HEAP_OK`,
+`ALPHEX_BREAKPOINT_RECOVERED`, `ALPHEX_TIMER_OK ticks=3`, and
+`ALPHEX_BOOT_OK` (then entered the idle `hlt` loop).
+
+## Historical record: M2 image
+
+The M2 image (SHA-256
+`90237775c8973b1450f1f6ff3dcae585f0ef39a608c1f7ed7516fc47ad4de5b6`,
+10456 bytes) was booted through GRUB2 Multiboot1 on QEMU 8.2.2 (`q35` and
+`pc`, TCG) and produced:
+
+```text
+ALPHEX_BOOT magic=0x2badb002 mbi=0x10000
+ALPHEX_BOOT_OK
+```
+
+At that time `crates/alphex-boot-check` had 15 tests and reported 11/11 image
+checks plus the serial log.
+
+## Notes and limits
+
+- **Direct QEMU `-kernel` with the ELF64 image does not work** with QEMU
+  8.2.2: its built-in multiboot loader rejects ELF64 images with
+  `Cannot load x86-64 image, give a 32bit one.` The GRUB2 ISO path above is a
+  real Multiboot1 boot and was used.
+- The ISO, extracted QEMU/GRUB binaries, and serial logs live in `/tmp` and
+  are not committed; they can be regenerated with the commands above (the
+  packages require network access to download).
+- **Not tested / not implemented (M8):** physical x86_64 hardware, other
+  BIOS/firmware (UEFI), ACPI, KVM acceleration, SMP, exception handlers other
+  than the `#BP` probe (others log and halt), ring-3 I/O permission
+  enforcement tests, malformed-syscall/ELF fuzzing, adversarial cross-process
+  memory isolation, bad-pointer races across CR3 switches, demand paging or
+  copy-on-write, page-fault-driven `brk`/`mmap`, `syscall`/`sysret` MSR entry,
+  drivers, persistent filesystem storage, IPC/capability/mmap backends,
+  realtime clock, Linux/Windows/Android/macOS binary execution, and general
+  always-on preemption of arbitrary tasks.
+- **M8 limits:** timer preemption is armed only by the built-in PID 2
+  policy-denied `munmap` and round-robins only PID 2/PID 3; PID 1 still runs
+  on the coarse boot 2 MiB user page with the initial `SYSCALL_STACK`;
+  per-process 32 KiB kernel stacks exist only for PID 2/PID 3; only two
+  embedded static ELFs are loaded from a fixed 96-frame pool (max 32 frames
+  per process, although used frames are now freed/reused and reclaimed); the
+  RAMFS is a volatile 16-file/128-byte-path/4096-byte-file/16-handle fixed
+  store backing per-process fds 3..7 with no permissions/timestamps/symlinks;
+  blocking `wait` does not enforce timeout expiry after blocking and tracks one
+  waiter; `max_user_pages` is parsed/logged but mappings remain the fixed
+  512-page `2..4 MiB` window; boot policy default-denies `ipc_*`/`cap_*`/
+  `mmap`/`munmap` before their `ENOSYS` dispatch stubs.

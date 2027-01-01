@@ -1,0 +1,13 @@
+[package]
+name = "alphex-secure-channel"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+alphex-crypto = { path = "../alphex-crypto" }
+alphex-identity = { path = "../alphex-identity" }
+alphex-p2p = { path = "../alphex-p2p" }

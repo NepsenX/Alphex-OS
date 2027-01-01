@@ -1,0 +1,11 @@
+[package]
+name = "alphex-init"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Dependency-free, host-testable init and service-manager core for Alphex OS."
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]

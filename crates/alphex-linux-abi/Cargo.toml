@@ -1,0 +1,11 @@
+[package]
+name = "alphex-linux-abi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+alphex-abi = { path = "../alphex-abi" }

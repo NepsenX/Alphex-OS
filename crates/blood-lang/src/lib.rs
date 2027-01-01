@@ -1,4 +1,5 @@
 //! Blood is Alphex's declarative system policy language, parsed and enforced by Rust.
+pub mod domains;
 pub const BLOOD_LANGUAGE_VERSION: &str = "1.0.0";
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use serde::{Deserialize, Serialize};

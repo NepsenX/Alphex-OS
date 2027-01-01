@@ -30,4 +30,4 @@ Both share one kernel, ABI, ADI, UPUP contracts and common services. No third OS
 
 ## Current implementation state
 
-The C v1 contract defines observation and hint structures plus validation. Unit tests cover malformed identities, field ranges, partial memory data, policy limits and expired hints. Live sensor drivers, ADI providers, model inference, event transport and kernel enforcement are future work. The current 2D Co-Model scene is only a visual demonstration; it is not UPUP.
+The C v1 contract defines observation and hint structures plus validation. Unit tests cover malformed identities, field ranges, partial memory data, policy limits and expired hints. Live sensor drivers, ADI providers, model inference, event transport and kernel enforcement are future work. The current 2D Co-Model scene is a static visual illustration; it is not UPUP.
