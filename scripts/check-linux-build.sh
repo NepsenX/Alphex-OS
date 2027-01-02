@@ -6,17 +6,38 @@ set -Eeuo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 BLOCKERS=0
 WARNINGS=0
+MIN_FREE_MIB="${ALPHEX_MIN_FREE_MIB:-5120}"
+OUT_DIR="${ALPHEX_OUT_DIR:-$ROOT/out}"
+SCRATCH_DIR="${TMPDIR:-/tmp}"
 
 pass() { printf '[PASS] %s\n' "$*"; }
+info() { printf '[INFO] %s\n' "$*"; }
 warn() { printf '[WARN] %s\n' "$*"; WARNINGS=$((WARNINGS + 1)); }
 block() { printf '[BLOCK] %s\n' "$*"; BLOCKERS=$((BLOCKERS + 1)); }
 
 has_cmd() { command -v "$1" >/dev/null 2>&1; }
 
+existing_ancestor() {
+  local path="$1"
+  while [[ ! -e "$path" ]]; do
+    path="$(dirname "$path")"
+  done
+  printf '%s\n' "$path"
+}
+
+free_mib() {
+  df -Pm "$1" 2>/dev/null | awk 'NR==2 {print $4}'
+}
+
 echo "Alphex Track B Linux build preflight"
 echo "root=$ROOT"
 echo "host_arch=$(uname -m) host_kernel=$(uname -r)"
 echo
+
+if [[ ! "$MIN_FREE_MIB" =~ ^[0-9]+$ ]]; then
+  block "ALPHEX_MIN_FREE_MIB must be a non-negative integer (got: $MIN_FREE_MIB); using 5120 for this report"
+  MIN_FREE_MIB=5120
+fi
 
 # Required source inputs.
 for f in \
@@ -39,8 +60,10 @@ echo
 # Host privileges and tooling required by scripts/build-alphex-rootfs.sh.
 if [[ "$(id -u)" -eq 0 ]]; then
   pass "running as root (required by debootstrap/chroot rootfs build)"
+elif has_cmd sudo && sudo -n true >/dev/null 2>&1; then
+  pass "not root (uid=$(id -u)); passwordless sudo works, so scripts/build-alphex-rootfs.sh must be invoked via sudo"
 else
-  block "rootfs build requires root (current uid=$(id -u)); run via sudo/container builder"
+  block "rootfs build requires root (current uid=$(id -u)); passwordless sudo unavailable; run via sudo/container builder"
 fi
 
 for tool in debootstrap chroot tar; do
@@ -76,8 +99,32 @@ else
   block "no cargo registry cache or vendor directory; workspace build cannot be assumed offline"
 fi
 
-# Optional image/boot test tools.
-for tool in docker qemu-system-x86_64 grub-mkrescue xorriso; do
+# Optional image/boot test tools. Docker is reported with socket accessibility.
+if has_cmd docker; then
+  pass "optional tool present: docker"
+  DOCKER_SOCK="${DOCKER_HOST:-unix:///var/run/docker.sock}"
+  case "$DOCKER_SOCK" in
+    unix://*) DOCKER_SOCK="${DOCKER_SOCK#unix://}" ;;
+  esac
+  if [[ -S "$DOCKER_SOCK" ]]; then
+    if [[ -r "$DOCKER_SOCK" && -w "$DOCKER_SOCK" ]]; then
+      pass "docker socket accessible: $DOCKER_SOCK (optional container builder)"
+    elif has_cmd sudo && sudo -n true >/dev/null 2>&1; then
+      info "docker socket not accessible as uid=$(id -u) ($DOCKER_SOCK); passwordless sudo is available for a sudo docker fallback (optional)"
+    else
+      info "docker socket present but not read/write accessible as uid=$(id -u): $DOCKER_SOCK (optional)"
+    fi
+  else
+    if [[ -n "${DOCKER_HOST:-}" ]]; then
+      info "DOCKER_HOST=$DOCKER_HOST is not a local unix socket; daemon accessibility was not verified (optional)"
+    else
+      warn "docker socket not found at $DOCKER_SOCK (optional container builder)"
+    fi
+  fi
+else
+  warn "optional tool missing: docker"
+fi
+for tool in qemu-system-x86_64 grub-mkrescue xorriso; do
   if has_cmd "$tool"; then
     pass "optional tool present: $tool"
   else
@@ -101,11 +148,38 @@ if [[ "$mem_mib" -ge 4096 ]]; then
 else
   warn "host RAM: ${mem_mib} MiB (limited for desktop/LLM builds and testing)"
 fi
-avail_mib="$(df -Pm "$ROOT" | awk 'NR==2 {print $4}')"
-if [[ "$avail_mib" -ge 5120 ]]; then
-  pass "free disk near repo: ${avail_mib} MiB"
+
+# Disk space for both the default archive destination and build scratch.
+out_probe="$(existing_ancestor "$OUT_DIR")"
+scratch_probe="$(existing_ancestor "$SCRATCH_DIR")"
+out_avail="$(free_mib "$out_probe" || true)"
+scratch_avail="$(free_mib "$scratch_probe" || true)"
+out_ok=0
+scratch_ok=0
+if [[ "$out_avail" =~ ^[0-9]+$ ]] && (( out_avail >= MIN_FREE_MIB )); then
+  out_ok=1
+fi
+if [[ "$scratch_avail" =~ ^[0-9]+$ ]] && (( scratch_avail >= MIN_FREE_MIB )); then
+  scratch_ok=1
+fi
+
+if [[ "$out_ok" -eq 1 ]]; then
+  pass "free disk for OUT_DIR ($OUT_DIR at $out_probe): ${out_avail} MiB (>= ${MIN_FREE_MIB} MiB)"
 else
-  warn "free disk near repo: ${avail_mib} MiB (rootfs + toolchain + images may need several GiB)"
+  info "OUT_DIR ($OUT_DIR at $out_probe) has ${out_avail:-unknown} MiB free (< ${MIN_FREE_MIB} MiB; tight for rootfs output/staging)"
+fi
+if [[ "$scratch_ok" -eq 1 ]]; then
+  pass "free disk for build scratch ($SCRATCH_DIR at $scratch_probe): ${scratch_avail} MiB (>= ${MIN_FREE_MIB} MiB)"
+else
+  info "build scratch ($SCRATCH_DIR at $scratch_probe) has ${scratch_avail:-unknown} MiB free (< ${MIN_FREE_MIB} MiB)"
+fi
+
+if [[ "$out_ok" -eq 0 && "$scratch_ok" -eq 0 ]]; then
+  warn "both rootfs OUT_DIR and build scratch are below ${MIN_FREE_MIB} MiB free; rootfs build would fail its disk space check"
+elif [[ "$out_ok" -eq 1 ]]; then
+  pass "disk space sufficient for rootfs build output and staging"
+else
+  pass "build scratch has enough space; set ALPHEX_OUT_DIR=$SCRATCH_DIR/alphex-out before running the rootfs build (default OUT_DIR at $out_probe is tight)"
 fi
 
 # Kernel fragment sanity.
@@ -130,4 +204,8 @@ if [[ "$BLOCKERS" -gt 0 ]]; then
   echo "Track B rootfs build is NOT ready on this host."
   exit 1
 fi
-echo "Preflight blockers clear; rootfs build may still require network access."
+if [[ "$out_ok" -eq 0 && "$scratch_ok" -eq 1 ]]; then
+  echo "Preflight blockers clear; set ALPHEX_OUT_DIR=$SCRATCH_DIR/alphex-out (default OUT_DIR has limited space) before building; rootfs build still requires network access."
+else
+  echo "Preflight blockers clear; rootfs build may still require network access."
+fi
