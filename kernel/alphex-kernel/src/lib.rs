@@ -11,6 +11,7 @@ pub mod dispatcher;
 pub mod elf;
 pub mod heap;
 pub mod ipc;
+pub mod lifecycle;
 pub mod memory_map;
 pub mod paging;
 pub mod preemptive;

@@ -81,11 +81,16 @@ build passed. **Not wired into the boot kernel**; `BOOT-TEST.md` unchanged.
 
 ### Session 4 — Track A: process lifecycle or exception hardening
 
-- Add PID allocator and a small multi-task creation/wait test, or implement
-  full exception logging/halt policy for one additional vector, whichever is
-  safely achievable.
+**Status: host-tested lifecycle model completed 2027-01-02.** Added
+`kernel/alphex-kernel/src/lifecycle.rs` with 9 tests covering PID allocation,
+spawn/exit/wait/reap, multi-child wait, orphan reparenting, capacity and invalid
+transitions. `alphex-kernel` is now at **143 tests** (up from 134); `no_std`
+rlib builds clean. **Not wired into the boot kernel**, so no serial markers,
+`BOOT-TEST.md` or `syscall.md` changes were made.
+
 - **Deliverable:** tested code increment with serial markers; update
-  `BOOT-TEST.md` and `syscall.md` only for verified behavior.
+  `BOOT-TEST.md` and `syscall.md` only for verified behavior. (model only;
+  boot integration remains open)
 - **Done when:** baseline test suite plus new tests pass and limits are
   documented.
 
