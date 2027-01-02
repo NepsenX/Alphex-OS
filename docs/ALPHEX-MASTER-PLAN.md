@@ -482,7 +482,23 @@ Priority order for the next implementation sessions:
 
 ## 18. Honest current status
 
-- This document is a plan and target specification.
-- No own kernel, bootable ISO, native ABI, P2P network, Blood v2 parser, Blood Browser port, compatibility layer or production AARI model exists yet in this direction.
-- The repository currently contains the earlier Linux-distribution prototype and research prototypes.
-- Nothing in this plan should be reported as complete without the acceptance evidence listed above.
+- This document is the original plan and target specification; the verified
+  implementation inventory and boot evidence live in
+  [`IMPLEMENTATION-STATUS.md`](IMPLEMENTATION-STATUS.md) and
+  [`../kernel/alphex-boot/BOOT-TEST.md`](../kernel/alphex-boot/BOOT-TEST.md).
+- A native Rust bring-up kernel now exists (`kernel/alphex-boot`, M9): it
+  boots in QEMU/GRUB with Multiboot1, links `alphex-abi` and `no_std` model
+  crates, runs static ring-3 ELFs, and has a minimal syscall/RAMFS/IPC/
+  capability/mmap/wait-timeout subset. It is **not** a usable OS: there is no
+  general process creation, persistent storage, network, display/GPU, shell,
+  toolchain, Linux binary runtime, or LLM/AGI runtime, and it has not booted
+  on physical hardware or under UEFI/KVM/SMP.
+- Many other components (Blood parser, crypto, P2P, browser engine subset,
+  foreign-execution planners, platform/APIC models) are host-tested models,
+  not integrated subsystems.
+- The high-end capability gap and staged native-kernel program (K10–K20) are
+  documented in [`SUPER-OS-ROADMAP.md`](SUPER-OS-ROADMAP.md). The milestone
+  table in §14 is historical and is superseded for the native-kernel track by
+  that roadmap.
+- Nothing in this plan should be reported as complete without the acceptance
+  evidence listed above.

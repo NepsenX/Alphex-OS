@@ -5,7 +5,10 @@
 > `kernel/abi/syscall.md`) under `docs/ALPHEX-MASTER-PLAN.md` and ADR-0001/0002.
 > The Linux-distribution description below documents the earlier legacy
 > prototype and is not a statement that the bootable Rust kernel is complete.
-> See `docs/IMPLEMENTATION-STATUS.md` for the verified current state.
+> See `docs/IMPLEMENTATION-STATUS.md` for the verified current state and
+> [`docs/SUPER-OS-ROADMAP.md`](docs/SUPER-OS-ROADMAP.md) for the honest
+> high-end OS gap analysis and long-term staged plan (coding, security lab,
+> gaming, daily work, LLM/agent hosting; AGI is not claimed).
 
 **A customized Linux operating system with a Rust-built Alphex experience.**
 

@@ -252,6 +252,17 @@ Independent audit passes over the existing crates fixed:
   `blood-lang`/`desktop`/`bloodd` dependencies (`serde`, `sha2`,
   `ed25519-dalek`, `hex`, `eframe`, `reqwest`, etc.) are not cached.
 
+## High-end OS gap
+
+The native M9 kernel is a bring-up prototype, not a usable high-end OS for
+coding, authorized security work, gaming, daily work, LLM serving, or AGI
+hosting. No general process creation, persistent filesystem, network stack,
+display/GPU/audio/input drivers, shell/toolchain/libc, Linux binary runtime,
+accelerator support, or LLM runtime exists; AGI is not a capability this
+project can claim. See [`SUPER-OS-ROADMAP.md`](SUPER-OS-ROADMAP.md) for the
+capability matrix, required architecture, and staged native-kernel program
+K10–K20.
+
 ## Comparison / superiority rule
 
 Current repository state cannot support any superiority claim over another OS.
