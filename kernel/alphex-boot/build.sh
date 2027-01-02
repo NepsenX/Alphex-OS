@@ -6,43 +6,44 @@ RUSTC="${RUSTC:-rustc}"
 OUT="$ROOT/build"
 mkdir -p "$OUT"
 
+# M10 general time-slice preemption build is opt-in; the default build keeps
+# the verified M9 binary and its embedded user ELFs unchanged.
+M10=0
+if [ "${ALPHEX_M10:-0}" = "1" ] || [ "${ALPHEX_M10:-0}" = "true" ]; then
+  M10=1
+fi
+
+build_user() {
+  local source="$1"
+  local output="$2"
+  "$RUSTC" \
+    --edition=2024 \
+    -O \
+    --target x86_64-unknown-linux-gnu \
+    --crate-type bin \
+    -D warnings \
+    -C panic=abort \
+    -C relocation-model=static \
+    -C code-model=small \
+    -C debuginfo=0 \
+    -C linker=ld \
+    -C link-arg=-T"$ROOT/user/user.ld" \
+    -C link-arg=-nostdlib \
+    -C link-arg=-no-pie \
+    -C link-arg=--build-id=none \
+    -o "$output" \
+    "$source"
+}
+
 # Build the two standalone ring-3 user ELFs (M7, PID 2 and PID 3) that the
 # kernel embeds and loads into separate per-process page tables.
-"$RUSTC" \
-  --edition=2024 \
-  -O \
-  --target x86_64-unknown-linux-gnu \
-  --crate-type bin \
-  -D warnings \
-  -C panic=abort \
-  -C relocation-model=static \
-  -C code-model=small \
-  -C debuginfo=0 \
-  -C linker=ld \
-  -C link-arg=-T"$ROOT/user/user.ld" \
-  -C link-arg=-nostdlib \
-  -C link-arg=-no-pie \
-  -C link-arg=--build-id=none \
-  -o "$OUT/user-hello.elf" \
-  "$ROOT/user/hello.rs"
-
-"$RUSTC" \
-  --edition=2024 \
-  -O \
-  --target x86_64-unknown-linux-gnu \
-  --crate-type bin \
-  -D warnings \
-  -C panic=abort \
-  -C relocation-model=static \
-  -C code-model=small \
-  -C debuginfo=0 \
-  -C linker=ld \
-  -C link-arg=-T"$ROOT/user/user.ld" \
-  -C link-arg=-nostdlib \
-  -C link-arg=-no-pie \
-  -C link-arg=--build-id=none \
-  -o "$OUT/user-second.elf" \
-  "$ROOT/user/second.rs"
+if [ "$M10" = "1" ]; then
+  build_user "$ROOT/user/user-m10-p2.rs" "$OUT/user-m10-p2.elf"
+  build_user "$ROOT/user/user-m10-p3.rs" "$OUT/user-m10-p3.elf"
+else
+  build_user "$ROOT/user/hello.rs" "$OUT/user-hello.elf"
+  build_user "$ROOT/user/second.rs" "$OUT/user-second.elf"
+fi
 
 # Build the native syscall ABI crate as a no_std rlib for the bare-metal image.
 "$RUSTC" \
@@ -98,12 +99,20 @@ mkdir -p "$OUT"
   -o "$OUT/libalphex_platform.rlib" \
   "$ROOT/../../crates/alphex-platform/src/lib.rs"
 
+KERNEL_OUT="$OUT/alphex-kernel.elf"
+EXTRA_FLAGS=()
+if [ "$M10" = "1" ]; then
+  KERNEL_OUT="$OUT/alphex-kernel-m10.elf"
+  EXTRA_FLAGS=(--cfg alphex_m10_preempt)
+fi
+
 "$RUSTC" \
   --edition=2024 \
   -O \
   --target x86_64-unknown-linux-gnu \
   --crate-type bin \
   -D warnings \
+  "${EXTRA_FLAGS[@]}" \
   -C panic=abort \
   -C relocation-model=static \
   -C code-model=kernel \
@@ -118,8 +127,8 @@ mkdir -p "$OUT"
   --extern alphex_ramfs="$OUT/libalphex_ramfs.rlib" \
   --extern alphex_rtc="$OUT/libalphex_rtc.rlib" \
   --extern alphex_platform="$OUT/libalphex_platform.rlib" \
-  -o "$OUT/alphex-kernel.elf" \
+  -o "$KERNEL_OUT" \
   "$ROOT/src/main.rs"
 
-echo "KERNEL_ELF=$OUT/alphex-kernel.elf"
-sha256sum "$OUT/alphex-kernel.elf"
+echo "KERNEL_ELF=$KERNEL_OUT"
+sha256sum "$KERNEL_OUT"

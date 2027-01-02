@@ -172,6 +172,8 @@ use core::cell::UnsafeCell;
 use core::panic::PanicInfo;
 use core::ptr;
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+#[cfg(alphex_m10_preempt)]
+use core::sync::atomic::AtomicU8;
 
 use alphex_abi::{
     validate_user_buffer, AbiError, Access, ClockKind, MapFlags, Prot, Rights, Syscall,
@@ -2116,8 +2118,28 @@ pub extern "C" fn alphex_irq_handler(vector: u64, frame: *mut u64) {
     pic_send_eoi(PIC1_CMD);
     if irq == 0 {
         TICKS.fetch_add(1, Ordering::Relaxed);
-        scheduler_timer_preempt(frame);
-        scheduler_wait_timeout_check(frame);
+        #[cfg(not(alphex_m10_preempt))]
+        {
+            scheduler_timer_preempt(frame);
+            scheduler_wait_timeout_check(frame);
+        }
+        #[cfg(alphex_m10_preempt)]
+        {
+            if PREEMPT_MODE.load(Ordering::Relaxed) == PREEMPT_MODE_GENERAL {
+                // General mode: wait expiry takes precedence; if it switched
+                // processes (observable as a current-slot change), do not
+                // also charge the interrupted process's time slice this tick.
+                let before = unsafe { (*(&raw const SCHEDULER)).current };
+                scheduler_wait_timeout_check(frame);
+                let after = unsafe { (*(&raw const SCHEDULER)).current };
+                if before == after {
+                    scheduler_timer_preempt(frame);
+                }
+            } else {
+                scheduler_timer_preempt(frame);
+                scheduler_wait_timeout_check(frame);
+            }
+        }
     }
 }
 
@@ -2719,8 +2741,16 @@ fn munmap_range(addr: u64, len: u64) -> Result<u64, SyscallError> {
 }
 
 /// Embedded static `ET_EXEC` x86-64 user ELFs built by `build.sh`.
+#[cfg(not(alphex_m10_preempt))]
 const EMBEDDED_USER_ELF_2: &[u8] = include_bytes!("../build/user-hello.elf");
+#[cfg(not(alphex_m10_preempt))]
 const EMBEDDED_USER_ELF_3: &[u8] = include_bytes!("../build/user-second.elf");
+/// M10 general time-slice build: two busy-spin heartbeat programs that
+/// depend on timer preemption rather than cooperative syscalls.
+#[cfg(alphex_m10_preempt)]
+const EMBEDDED_USER_ELF_2: &[u8] = include_bytes!("../build/user-m10-p2.elf");
+#[cfg(alphex_m10_preempt)]
+const EMBEDDED_USER_ELF_3: &[u8] = include_bytes!("../build/user-m10-p3.elf");
 /// Top 64 KiB of the user window is reserved for each process stack.
 const USER_STACK_REGION_BYTES: u64 = 64 * 1024;
 const USER_STACK_BOTTOM: u64 = USER_REGION_END - USER_STACK_REGION_BYTES;
@@ -2731,7 +2761,28 @@ const USER_STACK_BOTTOM: u64 = USER_REGION_END - USER_STACK_REGION_BYTES;
 const USER_STACK_TOP: u64 = USER_REGION_END - 8;
 
 /// Arm timer-driven preemption once PID 2 enters its ring-3 spin test.
+#[cfg(not(alphex_m10_preempt))]
 static PREEMPT_ARMED: AtomicBool = AtomicBool::new(false);
+
+/// M10 general preemption build: one PIT quantum is four 100 Hz ticks
+/// (~40 ms). This is a tick-count choice, not milliseconds, and is logged as
+/// `slice_ticks=4`.
+#[cfg(alphex_m10_preempt)]
+const M10_SLICE_TICKS: u64 = 4;
+#[cfg(alphex_m10_preempt)]
+const PREEMPT_MODE_DISABLED: u8 = 0;
+#[cfg(alphex_m10_preempt)]
+const PREEMPT_MODE_LEGACY_M9: u8 = 1;
+#[cfg(alphex_m10_preempt)]
+const PREEMPT_MODE_GENERAL: u8 = 2;
+#[cfg(alphex_m10_preempt)]
+static PREEMPT_MODE: AtomicU8 = AtomicU8::new(PREEMPT_MODE_DISABLED);
+
+/// Refills a process time slice when it becomes `Running`.
+#[cfg(alphex_m10_preempt)]
+fn refill_process_slice(process: &mut Process) {
+    process.remaining_ticks = process.slice_ticks;
+}
 
 /// Parsed boot policy cell (written once during boot, read-only afterwards).
 struct PolicyCell(UnsafeCell<Option<KernelPolicy>>);
@@ -3126,6 +3177,10 @@ struct Process {
     frame_count: u8,
     exit_code: i32,
     fds: [Option<RamHandle>; MAX_PROCESS_FDS],
+    #[cfg(alphex_m10_preempt)]
+    slice_ticks: u64,
+    #[cfg(alphex_m10_preempt)]
+    remaining_ticks: u64,
 }
 
 const EMPTY_PROCESS: Process = Process {
@@ -3138,6 +3193,10 @@ const EMPTY_PROCESS: Process = Process {
     frame_count: 0,
     exit_code: 0,
     fds: [None; MAX_PROCESS_FDS],
+    #[cfg(alphex_m10_preempt)]
+    slice_ticks: 0,
+    #[cfg(alphex_m10_preempt)]
+    remaining_ticks: 0,
 };
 
 struct SchedulerState {
@@ -3421,6 +3480,10 @@ fn load_process(pid: u64, bytes: &'static [u8]) -> Result<Process, &'static [u8]
         frame_count: frame_count as u8,
         exit_code: 0,
         fds: [None; MAX_PROCESS_FDS],
+        #[cfg(alphex_m10_preempt)]
+        slice_ticks: M10_SLICE_TICKS,
+        #[cfg(alphex_m10_preempt)]
+        remaining_ticks: M10_SLICE_TICKS,
     };
 
     serial_write(b"ALPHEX_ELF_LOAD pid=");
@@ -3526,7 +3589,17 @@ fn next_ready_slot(sched: &SchedulerState, from_slot: usize) -> Option<usize> {
 /// Timer IRQ0 preemption: when armed and the interrupted context is ring 3,
 /// switches to the next Ready peer by rewriting the live IRQ frame in place.
 fn scheduler_timer_preempt(frame: *mut u64) {
+    #[cfg(alphex_m10_preempt)]
+    if PREEMPT_MODE.load(Ordering::Relaxed) == PREEMPT_MODE_GENERAL {
+        scheduler_general_slice_tick(frame);
+        return;
+    }
+    #[cfg(not(alphex_m10_preempt))]
     if !PREEMPT_ARMED.load(Ordering::Relaxed) {
+        return;
+    }
+    #[cfg(alphex_m10_preempt)]
+    if PREEMPT_MODE.load(Ordering::Relaxed) != PREEMPT_MODE_LEGACY_M9 {
         return;
     }
     // SAFETY: single-core kernel inside the IRQ handler (IF=0).
@@ -3554,6 +3627,63 @@ fn scheduler_timer_preempt(frame: *mut u64) {
     let to_context = sched.processes[next_slot].context;
     let to_kstack = sched.processes[next_slot].kstack_top;
     sched.processes[next_slot].state = ProcessState::Running;
+    #[cfg(alphex_m10_preempt)]
+    refill_process_slice(&mut sched.processes[next_slot]);
+    sched.current = next_slot;
+    CURRENT_PID.store(to_pid, Ordering::Relaxed);
+    set_kernel_stack(to_kstack);
+    serial_write(b"ALPHEX_PREEMPT from=");
+    serial_write_dec(from_pid);
+    serial_write(b" to=");
+    serial_write_dec(to_pid);
+    serial_write(b"\n");
+    switch_address_space(to_cr3);
+    log_cr3_switch(to_pid, to_cr3);
+    load_irq_frame_context(frame, &to_context);
+}
+
+/// M10 general time-slice tick: charges one PIT tick to the interrupted
+/// ring-3 `Running` process while in General mode and preempts to the next
+/// `Ready` peer when its remaining slice reaches zero. A lone runnable
+/// process simply receives a fresh slice. Preserves CR3-before-frame-load
+/// ordering and logs `ALPHEX_PREEMPT` immediately followed by
+/// `ALPHEX_CR3_SWITCH`.
+#[cfg(alphex_m10_preempt)]
+fn scheduler_general_slice_tick(frame: *mut u64) {
+    // SAFETY: single-core kernel inside the IRQ handler (IF=0).
+    let sched = unsafe { &mut *(&raw mut SCHEDULER) };
+    let from_slot = sched.current;
+    if from_slot >= MAX_PROCESSES {
+        return;
+    }
+    // SAFETY: frame points at the 21-qword IRQ frame; slot 17 holds CS.
+    let cs = unsafe { *frame.add(17) };
+    if cs & 3 != 3 {
+        return;
+    }
+    if sched.processes[from_slot].state != ProcessState::Running {
+        return;
+    }
+    let remaining = sched.processes[from_slot].remaining_ticks;
+    if remaining > 1 {
+        sched.processes[from_slot].remaining_ticks = remaining - 1;
+        return;
+    }
+    sched.processes[from_slot].remaining_ticks = 0;
+    let Some(next_slot) = next_ready_slot(sched, from_slot) else {
+        // No peer: refill the current process's slice.
+        refill_process_slice(&mut sched.processes[from_slot]);
+        return;
+    };
+    let from_pid = sched.processes[from_slot].pid;
+    save_irq_frame_context(frame, &mut sched.processes[from_slot].context);
+    sched.processes[from_slot].state = ProcessState::Ready;
+    let to_pid = sched.processes[next_slot].pid;
+    let to_cr3 = sched.processes[next_slot].cr3;
+    let to_context = sched.processes[next_slot].context;
+    let to_kstack = sched.processes[next_slot].kstack_top;
+    sched.processes[next_slot].state = ProcessState::Running;
+    refill_process_slice(&mut sched.processes[next_slot]);
     sched.current = next_slot;
     CURRENT_PID.store(to_pid, Ordering::Relaxed);
     set_kernel_stack(to_kstack);
@@ -3616,6 +3746,8 @@ fn scheduler_wait_timeout_check(frame: *mut u64) {
     save_irq_frame_context(frame, &mut sched.processes[current_slot].context);
     sched.processes[current_slot].state = ProcessState::Ready;
     sched.processes[waiter_slot].state = ProcessState::Running;
+    #[cfg(alphex_m10_preempt)]
+    refill_process_slice(&mut sched.processes[waiter_slot]);
     sched.current = waiter_slot;
     CURRENT_PID.store(waiter_pid, Ordering::Relaxed);
     set_kernel_stack(waiter_kstack);
@@ -3661,6 +3793,8 @@ fn scheduler_yield(frame: *mut u64) {
             let context = sched.processes[next_slot].context;
             let kstack = sched.processes[next_slot].kstack_top;
             sched.processes[next_slot].state = ProcessState::Running;
+            #[cfg(alphex_m10_preempt)]
+            refill_process_slice(&mut sched.processes[next_slot]);
             sched.current = next_slot;
             CURRENT_PID.store(pid, Ordering::Relaxed);
             set_kernel_stack(kstack);
@@ -3672,6 +3806,8 @@ fn scheduler_yield(frame: *mut u64) {
         None => {
             // No other runnable process; resume the yielder with yield() == 0.
             sched.processes[from_slot].state = ProcessState::Running;
+            #[cfg(alphex_m10_preempt)]
+            refill_process_slice(&mut sched.processes[from_slot]);
         }
     }
 }
@@ -3761,6 +3897,8 @@ fn scheduler_wait(
             let child_context = sched.processes[target_slot].context;
             let child_kstack = sched.processes[target_slot].kstack_top;
             sched.processes[target_slot].state = ProcessState::Running;
+            #[cfg(alphex_m10_preempt)]
+            refill_process_slice(&mut sched.processes[target_slot]);
             sched.current = target_slot;
             CURRENT_PID.store(child_pid, Ordering::Relaxed);
             set_kernel_stack(child_kstack);
@@ -3820,11 +3958,20 @@ fn scheduler_exit(frame: *mut u64, code: i32) {
         serial_write(b"ALPHEX_KSTACK_LOAD pid=3 sp0=0x");
         serial_write_hex(p3.kstack_top);
         serial_write(b"\n");
+        #[cfg(alphex_m10_preempt)]
+        {
+            serial_write(b"ALPHEX_PREEMPT_POLICY mode=general slice_ticks=");
+            serial_write_dec(M10_SLICE_TICKS);
+            serial_write(b"\n");
+            PREEMPT_MODE.store(PREEMPT_MODE_GENERAL, Ordering::Relaxed);
+        }
         let p2_context = p2.context;
         let p2_cr3 = p2.cr3;
         let p2_kstack = p2.kstack_top;
         sched.processes[0] = p2;
         sched.processes[0].state = ProcessState::Running;
+        #[cfg(alphex_m10_preempt)]
+        refill_process_slice(&mut sched.processes[0]);
         sched.processes[1] = p3;
         sched.current = 0;
         CURRENT_PID.store(2, Ordering::Relaxed);
@@ -3856,6 +4003,8 @@ fn scheduler_exit(frame: *mut u64, code: i32) {
         let waiter_kstack = sched.processes[waiter].kstack_top;
         let wait_seq = sched.wait_seq;
         sched.processes[waiter].state = ProcessState::Running;
+        #[cfg(alphex_m10_preempt)]
+        refill_process_slice(&mut sched.processes[waiter]);
         sched.current = waiter;
         CURRENT_PID.store(waiter_pid, Ordering::Relaxed);
         set_kernel_stack(waiter_kstack);
@@ -3885,6 +4034,8 @@ fn scheduler_exit(frame: *mut u64, code: i32) {
             let context = sched.processes[next_slot].context;
             let kstack = sched.processes[next_slot].kstack_top;
             sched.processes[next_slot].state = ProcessState::Running;
+            #[cfg(alphex_m10_preempt)]
+            refill_process_slice(&mut sched.processes[next_slot]);
             sched.current = next_slot;
             CURRENT_PID.store(pid, Ordering::Relaxed);
             set_kernel_stack(kstack);
@@ -4162,7 +4313,14 @@ pub unsafe extern "C" fn alphex_syscall_handler(frame: *mut u64) {
                     serial_write_dec(number);
                     serial_write(b"\n");
                     if pid == 2 && number == 16 {
+                        #[cfg(not(alphex_m10_preempt))]
                         PREEMPT_ARMED.store(true, Ordering::Relaxed);
+                        #[cfg(alphex_m10_preempt)]
+                        {
+                            if PREEMPT_MODE.load(Ordering::Relaxed) == PREEMPT_MODE_DISABLED {
+                                PREEMPT_MODE.store(PREEMPT_MODE_LEGACY_M9, Ordering::Relaxed);
+                            }
+                        }
                     }
                     SyscallError::PermissionDenied.code()
                 } else {
