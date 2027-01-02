@@ -66,24 +66,52 @@ else
   block "rootfs build requires root (current uid=$(id -u)); passwordless sudo unavailable; run via sudo/container builder"
 fi
 
-for tool in debootstrap chroot tar; do
+# Required host tools. These match the commands scripts/build-alphex-rootfs.sh
+# requires (debootstrap, chroot, tar, sha256sum, df, awk) plus systemctl,
+# which the rootfs builder invokes with --root to enable/disable services.
+for tool in debootstrap chroot tar sha256sum df awk systemctl; do
   if has_cmd "$tool"; then
     pass "tool present: $tool"
   else
-    block "tool missing: $tool"
+    if [[ "$tool" == systemctl ]]; then
+      block "tool missing: systemctl (used by scripts/build-alphex-rootfs.sh systemctl --root ...)"
+    else
+      block "tool missing: $tool"
+    fi
   fi
 done
 
-# Rust toolchain. Prefer direct rustc to avoid rustup network sync.
-RUSTC="${RUSTC:-/home/oracusai_nepsenx/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rustc}"
-if [[ -x "$RUSTC" ]] && "$RUSTC" --version >/dev/null 2>&1; then
-  pass "direct rustc: $("$RUSTC" --version)"
-else
-  if has_cmd rustc; then
-    warn "direct rustc path not used; rustc in PATH: $(rustc --version 2>/dev/null || echo unknown)"
+# Rust toolchain. Resolution order: explicit RUSTC env, rustc in PATH, then
+# fallback toolchain path. Direct rustc invocation avoids rustup network sync.
+RUSTC_FALLBACK="/home/oracusai_nepsenx/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rustc"
+RUSTC_BIN=""
+RUSTC_NOTE=""
+if [[ -n "${RUSTC:-}" ]]; then
+  if [[ "$RUSTC" == */* ]]; then
+    RUSTC_BIN="$RUSTC"
+  elif has_cmd "$RUSTC"; then
+    RUSTC_BIN="$(command -v "$RUSTC")"
   else
-    block "rustc not found"
+    RUSTC_BIN="$RUSTC"
   fi
+elif has_cmd rustc; then
+  path_rustc="$(command -v rustc)"
+  real_rustc="$(readlink -f "$path_rustc" 2>/dev/null || printf '%s' "$path_rustc")"
+  if [[ "$(basename "$path_rustc")" == rustup || "$(basename "$real_rustc")" == rustup ]] && [[ -x "$RUSTC_FALLBACK" ]]; then
+    # A rustup proxy may try to download/update a toolchain on invocation.
+    # Prefer the installed direct toolchain binary to stay non-destructive.
+    RUSTC_BIN="$RUSTC_FALLBACK"
+    RUSTC_NOTE=" (command -v rustc is a rustup proxy; using installed direct toolchain)"
+  else
+    RUSTC_BIN="$path_rustc"
+  fi
+elif [[ -x "$RUSTC_FALLBACK" ]]; then
+  RUSTC_BIN="$RUSTC_FALLBACK"
+fi
+if [[ -n "$RUSTC_BIN" && -x "$RUSTC_BIN" ]] && "$RUSTC_BIN" --version >/dev/null 2>&1; then
+  pass "rustc: $("$RUSTC_BIN" --version) ($RUSTC_BIN)${RUSTC_NOTE}"
+else
+  block "rustc not found or not runnable (set RUSTC or install rustc)"
 fi
 if has_cmd cargo; then
   pass "cargo command present (not executed by preflight)"
@@ -193,8 +221,10 @@ if [[ -f "$frag" ]]; then
       warn "kernel fragment does not list $opt (verify against target kernel)"
     fi
   done
-  if grep -q '^#' "$frag"; then
-    warn "fragment contains comments or unset options; verify with target kernel olddefconfig"
+  if grep -qE '^# CONFIG_[A-Za-z0-9_]+ is not set' "$frag"; then
+    warn "fragment contains unset options (# CONFIG_* is not set); verify with target kernel olddefconfig"
+  elif grep -vE '^[[:space:]]*$|^# Alphex Linux kernel feature fragment' "$frag" | grep -q '^[[:space:]]*#'; then
+    warn "fragment contains comments; verify with target kernel olddefconfig"
   fi
 fi
 echo

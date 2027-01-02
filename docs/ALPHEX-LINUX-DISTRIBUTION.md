@@ -1,10 +1,20 @@
-# Alphex Linux distribution build
+# Alphex Linux distribution build (Track B — Alphex on Linux)
+
+> **Track scope:** This is the **Track B / Alphex on Linux** rootfs build
+> record under [ADR-0004](adr/0004-dual-track-product-strategy.md) and
+> [ADR-0005](adr/0005-linux-kernel-customization-policy.md). It reuses the
+> Linux kernel and does not describe the Track A native Rust kernel prototype
+> (`kernel/alphex-boot`, `kernel/alphex-kernel`). Current build status,
+> blockers and gaps (no bootable installer/ISO, no profile packaging, rootfs
+> build not yet run here) are tracked in
+> [`TRACK-B-LINUX-HIGH-END.md`](TRACK-B-LINUX-HIGH-END.md) and
+> [`ALPHEX-RELEASE-STATUS.md`](ALPHEX-RELEASE-STATUS.md).
 
 Alphex uses Debian's Linux kernel and package ecosystem as the first distribution base. It customizes the root filesystem, branding, Desktop/Server profiles, service set, Blood tooling, browser host and app router.
 
 ## Build artifact
 
-scripts/build-alphex-rootfs.sh creates a root filesystem archive for the host architecture (x86_64 or aarch64). The script builds Rust binaries, bootstraps Debian stable, installs the distribution kernel and system packages, adds Alphex binaries/services and exports a tar.gz archive.
+scripts/build-alphex-rootfs.sh creates a root filesystem archive for the host architecture (x86_64 or aarch64). The script builds Rust binaries, bootstraps Debian stable, installs the distribution kernel and system packages, adds Alphex binaries/services and exports a tar.gz archive plus a manifest (`alphex-<arch>-rootfs.manifest.txt`) with archive/package/binary SHA-256 hashes. It supports `ALPHEX_OUT_DIR` and `ALPHEX_MIN_FREE_MIB`; on hosts with a tight repo filesystem use `sudo ALPHEX_OUT_DIR=/tmp/alphex-out bash scripts/build-alphex-rootfs.sh`. Pinned suite/kernel versions, kernel-config verification and the build itself remain unverified on this host (preflight is blocked by missing `debootstrap` and no Cargo cache/vendor).
 
 The archive is a **root filesystem**, not an ISO, USB installer or complete disk image. A later image builder must add partition layout, UEFI/BIOS bootloader, initramfs, signed boot policy, installer, recovery and tested A/B update slots.
 

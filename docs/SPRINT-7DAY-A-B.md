@@ -52,7 +52,7 @@ external security audit, universal app compatibility.
 
 ### Session 2 — Track A: M10a scheduler design + host-tested slice model
 
-**Status: completed 2027-01-02 (host-tested model only).** Added
+**Status: completed 2027-01-02 (host-tested model only; commit `8aadb3a`).** Added
 `kernel/alphex-kernel/src/preemptive.rs` (`PreemptiveScheduler`): fixed-size
 preemptive time-slice model with class/priority selection, round-robin
 tie-breaking, slice expiry/refill, block/unblock, cooperative yield and
@@ -68,6 +68,11 @@ build passed. **Not wired into the boot kernel**; `BOOT-TEST.md` unchanged.
 
 ### Session 3 — Track A: M10a wire general preemption (or narrow increment)
 
+**Status: in progress; M10 boot integration not yet verified here.** Any
+boot-kernel wiring must keep the deterministic M9 trace/boot-check contract
+verifiable; the host-tested `preemptive`/`lifecycle` models in
+`kernel/alphex-kernel` are **not** claimed as wired into `kernel/alphex-boot`.
+
 - If Session 2 model is solid, wire time-slice preemption into the kernel
   with a dedicated test process/mode so the deterministic existing trace
   remains verifiable.
@@ -81,7 +86,7 @@ build passed. **Not wired into the boot kernel**; `BOOT-TEST.md` unchanged.
 
 ### Session 4 — Track A: process lifecycle or exception hardening
 
-**Status: host-tested lifecycle model completed 2027-01-02.** Added
+**Status: completed 2027-01-02 (host-tested lifecycle model only; commit `f07d5ae`).** Added
 `kernel/alphex-kernel/src/lifecycle.rs` with 9 tests covering PID allocation,
 spawn/exit/wait/reap, multi-child wait, orphan reparenting, capacity and invalid
 transitions. `alphex-kernel` is now at **143 tests** (up from 134); `no_std`
@@ -95,6 +100,15 @@ rlib builds clean. **Not wired into the boot kernel**, so no serial markers,
   documented.
 
 ### Session 5 — Track B: preflight and reproducible rootfs check
+
+**Status: partially done 2027-01-02 (preflight report + builder manifest support; rootfs build blocked).**
+`scripts/check-linux-build.sh` reports `blockers=2` (`debootstrap` missing; no
+Cargo cache/vendor), with passwordless sudo, Docker socket access and `/tmp`
+scratch space passing and default `OUT_DIR` tight. `scripts/build-alphex-rootfs.sh`
+supports `ALPHEX_OUT_DIR`/`ALPHEX_MIN_FREE_MIB` and emits a manifest with
+archive/package/binary hashes (commit `219dcba`); **the rootfs build itself has
+not been run** and no bootable installer/image exists. Pinned versions and
+kernel-config verification remain open. See `TRACK-B-LINUX-HIGH-END.md` §6/§8.
 
 - Inspect `scripts/build-alphex-rootfs.sh`, `packaging/`, `.github/workflows`.
 - Run a non-destructive preflight check for required tools/privileges/network

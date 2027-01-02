@@ -172,7 +172,37 @@ jobs:
           docker push "$IMAGE:latest"
           docker push "$IMAGE:$SOURCE_SHA"
 
-      - name: Verify packaging scripts
+      - name: Verify repository scripts syntax
         run: |
           bash -n scripts/test-alphex.sh
           bash -n scripts/build-alphex-rootfs.sh
+          bash -n scripts/check-linux-build.sh
+          bash -n scripts/verify-kernel-baseline.sh
+
+      - name: Scan tracked files for committed secret patterns
+        run: |
+          set -euo pipefail
+          # Report only tracked file path and pattern label; never echo matches.
+          # Exclude this workflow file because it contains the pattern literals.
+          patterns=(
+            'github-classic-pat:ghp_[A-Za-z0-9]{30,}'
+            'github-fine-grained-pat:github_pat_[A-Za-z0-9_]{20,}'
+            'aws-access-key:AKIA[0-9A-Z]{16}'
+            'api-key-sk:sk-[A-Za-z0-9]{20,}'
+            'private-key-header:-----BEGIN ([A-Z]+ )?PRIVATE KEY-----'
+          )
+          found=0
+          for entry in "${patterns[@]}"; do
+            label="${entry%%:*}"
+            pattern="${entry#*:}"
+            while IFS= read -r file; do
+              [[ -n "$file" ]] || continue
+              echo "Potential secret ($label) in tracked file: $file" >&2
+              found=1
+            done < <(git grep -lI -E -e "$pattern" -- . ':!.github/workflows/ci.yml' || true)
+          done
+          if [[ "$found" -ne 0 ]]; then
+            echo "Secret pattern scan failed; remove the secret and rotate it." >&2
+            exit 1
+          fi
+          echo "Secret pattern scan clean."

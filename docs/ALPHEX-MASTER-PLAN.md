@@ -1,10 +1,10 @@
 # Alphex OS Master Plan — Blood + Rust Native Operating System
 
-**Status:** Architecture and execution plan (proposal baseline)
-**Date:** 2026-12-31
+**Status:** Architecture and execution plan for **Track A (native Rust kernel prototype, M9 QEMU-verified)**; the project now runs a dual-track strategy under [ADR-0004](adr/0004-dual-track-product-strategy.md) and [ADR-0005](adr/0005-linux-kernel-customization-policy.md).
+**Date:** 2026-12-31 (status banner updated 2027-01-02)
 **Owner:** NepsenX
-**Supersedes:** The Linux-distribution-only direction in `ARCHITECTURE.md`, `kernel/README.md` and `docs/NATIVE-OS-ROADMAP.md` for new work.
-Existing Linux-based prototype code remains in the repository until replaced by verified native milestones.
+**Track scope:** This document describes the long-term **Track A** native-kernel direction. It does not describe the near-term **Track B — Alphex on Linux** product track (Linux kernel + Debian userspace, rootfs/packaging/services), which is scoped separately in [`TRACK-B-LINUX-HIGH-END.md`](TRACK-B-LINUX-HIGH-END.md). The earlier Linux-only direction in `ARCHITECTURE.md`, `kernel/README.md` and `docs/NATIVE-OS-ROADMAP.md` is **not superseded or discarded**; it remains the Track B record.
+**Related:** [`SUPER-OS-ROADMAP.md`](SUPER-OS-ROADMAP.md) (honest high-end gap + K10–K20), [`SPRINT-7DAY-A-B.md`](SPRINT-7DAY-A-B.md) (7-session pilot), [`IMPLEMENTATION-STATUS.md`](IMPLEMENTATION-STATUS.md) (verified state).
 
 ---
 
@@ -465,25 +465,33 @@ Parallel rules:
 
 ---
 
-## 17. Immediate execution queue (next sprint)
+## 17. Immediate execution queue (historical — completed early-sprint items)
 
-Priority order for the next implementation sessions:
+This queue was written on 2026-12-31 for the initial native-kernel work. It is
+kept as a historical record; most items have since been acted on (see
+[`IMPLEMENTATION-STATUS.md`](IMPLEMENTATION-STATUS.md) for exact verified
+state) and current work is tracked in
+[`SPRINT-7DAY-A-B.md`](SPRINT-7DAY-A-B.md) and
+[`SUPER-OS-ROADMAP.md`](SUPER-OS-ROADMAP.md). Do not read this section as an
+open task list.
 
-1. **P0 — T0:** approve/refine this master plan; create ADR-0001 (own kernel direction), ADR-0002 (hybrid kernel), ADR-0003 (Blood domains).
-2. **P0 — T3:** write Blood grammar spec v2 (`kind` domains) and add parser tests for backward compatibility.
-3. **P0 — T1:** create host-testable `alphex-kernel` core crate (frames, address types, capabilities, task states) without external deps.
-4. **P1 — T0:** finalize crypto suite and P2P transport decision with footprint comparison.
-5. **P1 — T2:** QEMU boot target research and minimal boot crate scaffold.
-6. **P1 — T11:** CI guardrails and `cargo fmt/clippy/test` baseline once toolchain/deps are available on the build host.
-7. **P2 — T10:** convert existing AARI/UPUP research into an implementation contract and threat model.
-8. **P2 — T8/T9:** write Blood Browser engine feasibility and app compatibility gap analysis.
+Original priority order and disposition:
+
+1. **P0 — T0:** approve/refine this master plan; create ADR-0001 (own kernel direction), ADR-0002 (hybrid kernel), ADR-0003 (Blood domains). — **Done:** docs/adr/0001–0003 exist; dual-track ADR-0004/0005 added later.
+2. **P0 — T3:** write Blood grammar spec v2 (`kind` domains) and add parser tests for backward compatibility. — **Partially done:** `blood-lang` domain parser implemented/tested offline (`domains.rs` 9 tests); full crate deps uncached and no standalone grammar spec v2 document.
+3. **P0 — T1:** create host-testable `alphex-kernel` core crate (frames, address types, capabilities, task states) without external deps. — **Done:** `kernel/alphex-kernel` exists (143 host tests).
+4. **P1 — T0:** finalize crypto suite and P2P transport decision with footprint comparison. — **Partially done:** crypto/P2P crates implemented and host-tested; transport decision/benchmark document not finalized.
+5. **P1 — T2:** QEMU boot target research and minimal boot crate scaffold. — **Done:** `kernel/alphex-boot` M9 QEMU/GRUB bring-up (see BOOT-TEST.md).
+6. **P1 — T11:** CI guardrails and `cargo fmt/clippy/test` baseline once toolchain/deps are available on the build host. — **Open:** `.github/workflows/ci.yml` exists but has not been run here; offline workspace Cargo build remains unverified.
+7. **P2 — T10:** convert existing AARI/UPUP research into an implementation contract and threat model. — **Open:** host-tested contracts/estimator exist; threat model not written.
+8. **P2 — T8/T9:** write Blood Browser engine feasibility and app compatibility gap analysis. — **Partially done:** browser engine subset/JS interpreter and compatibility planners exist with docs, but no full engine feasibility report.
 
 ---
 
 ## 18. Honest current status
 
-- This document is the original plan and target specification; the verified
-  implementation inventory and boot evidence live in
+- This document is the original **Track A** plan and target specification; the
+  verified implementation inventory and boot evidence live in
   [`IMPLEMENTATION-STATUS.md`](IMPLEMENTATION-STATUS.md) and
   [`../kernel/alphex-boot/BOOT-TEST.md`](../kernel/alphex-boot/BOOT-TEST.md).
 - A native Rust bring-up kernel now exists (`kernel/alphex-boot`, M9): it
@@ -492,10 +500,22 @@ Priority order for the next implementation sessions:
   capability/mmap/wait-timeout subset. It is **not** a usable OS: there is no
   general process creation, persistent storage, network, display/GPU, shell,
   toolchain, Linux binary runtime, or LLM/AGI runtime, and it has not booted
-  on physical hardware or under UEFI/KVM/SMP.
+  on physical hardware or under UEFI/KVM/SMP. The host-tested preemptive
+  scheduler and process-lifecycle models in `alphex-kernel` are not wired
+  into the boot kernel.
 - Many other components (Blood parser, crypto, P2P, browser engine subset,
   foreign-execution planners, platform/APIC models) are host-tested models,
   not integrated subsystems.
+- **Track B — Alphex on Linux** is the near-term product track alongside
+  Track A under [ADR-0004](adr/0004-dual-track-product-strategy.md) and
+  [ADR-0005](adr/0005-linux-kernel-customization-policy.md): Linux kernel +
+  Debian rootfs + Alphex services. It does not own a kernel, its rootfs build
+  is currently blocked on this host (`debootstrap` missing, no Cargo cache),
+  and it has no bootable installer/disk image yet. See
+  [`TRACK-B-LINUX-HIGH-END.md`](TRACK-B-LINUX-HIGH-END.md),
+  [`SPRINT-7DAY-A-B.md`](SPRINT-7DAY-A-B.md),
+  [`NATIVE-OS-ROADMAP.md`](NATIVE-OS-ROADMAP.md) (historical Track B
+  Linux roadmap) and [`SUPER-OS-ROADMAP.md`](SUPER-OS-ROADMAP.md).
 - The high-end capability gap and staged native-kernel program (K10–K20) are
   documented in [`SUPER-OS-ROADMAP.md`](SUPER-OS-ROADMAP.md). The milestone
   table in §14 is historical and is superseded for the native-kernel track by

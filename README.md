@@ -1,22 +1,35 @@
 # Alphex OS
 
-> **Direction update:** Active development targets an Alphex-owned Rust kernel
-> (`kernel/alphex-boot`, `kernel/alphex-kernel`, syscall contract
-> `kernel/abi/syscall.md`) under `docs/ALPHEX-MASTER-PLAN.md` and ADR-0001/0002.
-> The Linux-distribution description below documents the earlier legacy
-> prototype and is not a statement that the bootable Rust kernel is complete.
-> See `docs/IMPLEMENTATION-STATUS.md` for the verified current state and
-> [`docs/SUPER-OS-ROADMAP.md`](docs/SUPER-OS-ROADMAP.md) for the honest
-> high-end OS gap analysis and long-term staged plan (coding, security lab,
-> gaming, daily work, LLM/agent hosting; AGI is not claimed), and
-> [`docs/TRACK-B-LINUX-HIGH-END.md`](docs/TRACK-B-LINUX-HIGH-END.md) for the
-> Linux-based Track B profile/build plan (reuses Linux; not an own kernel).
+> **Strategic scope — dual-track strategy ([ADR-0004](docs/adr/0004-dual-track-product-strategy.md)):**
+> Alphex development has two explicitly labeled tracks that must not be conflated:
+>
+> - **Track A — Native Rust kernel prototype (M9, QEMU-verified):** `kernel/alphex-boot`,
+>   `kernel/alphex-kernel`, native syscall contract `kernel/abi/syscall.md` and the
+>   long-term K10–K20 plan in [`docs/SUPER-OS-ROADMAP.md`](docs/SUPER-OS-ROADMAP.md).
+>   It booted in QEMU/GRUB (TCG, q35/pc) with serial output only. It is a tiny
+>   bring-up prototype, **not** a daily driver: no general process creation,
+>   persistent filesystem, network/GPU drivers, UEFI or physical-hardware testing.
+> - **Track B — Alphex on Linux (product track):** a customized Linux distribution
+>   built on the Linux kernel and Debian userspace, with Alphex Desktop/Server
+>   services, Blood tooling, policies and profiles. It reuses the Linux kernel
+>   under [ADR-0005](docs/adr/0005-linux-kernel-customization-policy.md) and does
+>   **not** claim an Alphex-owned kernel. Its rootfs build is currently **blocked
+>   on this host** (`debootstrap` missing, no Cargo cache) and there is **no
+>   bootable installer ISO or disk image** yet; see
+>   [`docs/TRACK-B-LINUX-HIGH-END.md`](docs/TRACK-B-LINUX-HIGH-END.md).
+>
+> Verified current state is in [`docs/IMPLEMENTATION-STATUS.md`](docs/IMPLEMENTATION-STATUS.md).
+> Sprint plan: [`docs/SPRINT-7DAY-A-B.md`](docs/SPRINT-7DAY-A-B.md).
+> High-end OS gap analysis: [`docs/SUPER-OS-ROADMAP.md`](docs/SUPER-OS-ROADMAP.md)
+> (coding, security lab, gaming, daily work, LLM/agent hosting; AGI is not claimed).
+
+## Track B — Alphex on Linux (product track)
 
 **A customized Linux operating system with a Rust-built Alphex experience.**
 
-Alphex uses the Linux kernel as its real kernel. Alphex adds its own Desktop and Server editions, system services, AI advisory layer, UPUP/ADI telemetry path, Blood system language and updater, Blood Browser, application compatibility router, branding and installation profile.
+Alphex on Linux uses the Linux kernel as its real kernel. Alphex adds its own Desktop and Server editions, system services, AI advisory layer, UPUP/ADI telemetry path, Blood system language and updater, Blood Browser, application compatibility router, branding and installation profile. This section describes **Track B only**; it is not a statement that Track A's native kernel is complete.
 
-## Exactly two editions
+### Track B editions
 
 | Edition | Purpose |
 |---|---|
@@ -25,7 +38,7 @@ Alphex uses the Linux kernel as its real kernel. Alphex adds its own Desktop and
 
 Both editions share the Linux kernel baseline, ABI, security configuration, Rust service contracts, UPUP/ADI provider interfaces, Blood tooling and package policy.
 
-## System architecture
+### Track B system architecture
 
 ~~~text
 Hardware
@@ -57,7 +70,7 @@ Linux kernel (scheduler, memory, drivers, filesystems, namespaces, cgroups)
 
 AI is deliberately outside the privileged kernel. It can recommend and forecast; the Linux kernel and deterministic service policy enforce permissions, cgroups, namespaces, seccomp, device access and resource limits. UPUP sees only measurements exposed through approved ADI providers. Unknown measurements remain Unknown.
 
-## Included Rust programs
+### Included Rust programs
 
 - **alphex-desktop** — Alphex graphical control surface.
 - **alphex-server** — headless service with health, status and ADI telemetry endpoints.
@@ -66,7 +79,7 @@ AI is deliberately outside the privileged kernel. It can recommend and forecast;
 - **blood-browser** — Rust WebView browser host using the platform web engine.
 - **alphex-app** — format-aware app installer/launcher for supported runtimes.
 
-## Application compatibility
+### Application compatibility (Track B)
 
 | Format | Route |
 |---|---|
@@ -106,15 +119,21 @@ cargo run -p blood-browser -- --url https://www.example.com
 cargo run -p alphex-app -- --self-test
 ~~~
 
-## Build an Alphex Linux root filesystem
+## Build an Alphex Linux root filesystem (Track B)
 
-A Debian-based root filesystem builder is provided:
+A Debian-based root filesystem builder is provided. It requires root (`debootstrap`/`chroot`), network access and a populated Cargo cache or vendor directory. On a host whose repo filesystem is tight, point `ALPHEX_OUT_DIR` at a scratch filesystem such as `/tmp`:
 
 ~~~bash
-sudo bash scripts/build-alphex-rootfs.sh
+sudo ALPHEX_OUT_DIR=/tmp/alphex-out bash scripts/build-alphex-rootfs.sh
 ~~~
 
-It produces a rootfs archive under out/. It is **not yet an installer ISO or a verified bootable disk image**. A disk-image/UEFI installer and hardware qualification are separate release gates.
+The builder honours `ALPHEX_OUT_DIR` and `ALPHEX_MIN_FREE_MIB`, and writes a manifest next to the archive (`alphex-<arch>-rootfs.manifest.txt`) recording the archive hash/size, package list hash/count and SHA-256 hashes of the installed Alphex binaries. Pinning exact suite/kernel versions and verifying the kernel config against the built kernel remain open (see [`docs/TRACK-B-LINUX-HIGH-END.md`](docs/TRACK-B-LINUX-HIGH-END.md)).
+
+The output is **not yet an installer ISO or a verified bootable disk image**, and optional profiles (developer, gaming, security lab, AI/LLM) are not packaged yet. A disk-image/UEFI installer, profile packaging and hardware qualification are separate release gates. On the current development host the preflight reports `blockers=2` (`debootstrap` missing, no Cargo cache/vendor), so the rootfs build has not been run here.
+
+## Track A — native Rust kernel prototype
+
+`kernel/alphex-kernel` contains host-tested `no_std` kernel-core primitives (143 tests, including preemptive-scheduler and process-lifecycle models that are **not** wired into the boot kernel). `kernel/alphex-boot` is the M9 Multiboot1/QEMU bring-up image (serial-only, fixed three tasks, volatile RAMFS, no network/storage/GPU drivers, no UEFI or physical-hardware testing). See [`kernel/alphex-kernel/README.md`](kernel/alphex-kernel/README.md), [`kernel/alphex-boot/BOOT-TEST.md`](kernel/alphex-boot/BOOT-TEST.md) and [`docs/IMPLEMENTATION-STATUS.md`](docs/IMPLEMENTATION-STATUS.md). It is a prototype, not a usable operating system.
 
 ## Blood automatic updates
 
@@ -122,16 +141,18 @@ Blood 1.0.0 is installed as the system policy language. bloodd checks HTTPS mani
 
 ## Verification status
 
-| Component | Current state |
-|---|---|
-| Linux kernel | Uses the host/distribution Linux kernel; no Alphex-owned kernel fork. |
-| ADI | Live CPU and memory provider from Linux procfs; GPU and storage remain Unknown. |
-| UPUP | Rust telemetry contracts and validation. |
-| AI | Rust advisory estimator foundation; no production-trained ASI model claimed. |
-| Blood | Versioned policy language, CLI, signature verifier and staging updater. |
-| Blood Browser | Linux WebKitGTK host; it is not a new browser engine. |
-| App compatibility | Native Linux path plus optional Wine/Waydroid dispatch; macOS is not generally supported. |
-| Desktop / Server | Rust user-space programs; they are not themselves the Linux kernel. |
-| Full OS image | Rootfs build path only; installer ISO and hardware boot acceptance remain incomplete. |
+| Component | Track | Current state |
+|---|---|---|
+| Native kernel core (`alphex-kernel`) | A | `rustc --test -D warnings` → 143 tests passed; preemptive scheduler (5 tests) and process lifecycle (9 tests) are host-tested models only, not wired into the boot kernel. |
+| Native boot kernel (M9) | A | QEMU/TCG via GRUB2 Multiboot1 (`q35`/`pc`), serial console only; tiny prototype, not a daily driver, no UEFI/physical hardware/network/storage/GPU. |
+| Host Linux kernel | B | Uses the distribution-supplied Linux kernel (Track B does not own or fork a kernel; Track A is the separate native kernel prototype). Kernel config fragment is intent only and has not been verified against a built kernel. |
+| ADI | B | Live CPU and memory provider from Linux procfs; GPU and storage remain Unknown. |
+| UPUP | shared | Rust telemetry contracts and validation. |
+| AI | shared | Rust advisory estimator foundation; no production-trained ASI model claimed. |
+| Blood | shared | Versioned policy language, CLI, signature verifier and staging updater. |
+| Blood Browser | B | Linux WebKitGTK host; it is not a new browser engine. |
+| App compatibility | B | Native Linux path plus optional Wine/Waydroid dispatch; macOS is not generally supported. |
+| Desktop / Server | B | Rust user-space programs; they are not themselves the Linux kernel. |
+| Full OS image | B | Rootfs builder + manifest support only; rootfs build blocked on this host (`debootstrap` missing, no Cargo cache), not run. No installer ISO, bootable disk image, profile packaging or hardware boot acceptance. |
 
 The 128 MiB RAM and 200 MiB storage figures are not treated as whole-OS requirements or certified measurements.

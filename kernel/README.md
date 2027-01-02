@@ -1,11 +1,27 @@
-# Kernel direction
+# Kernel direction (dual-track)
 
-> **Direction update (2026-12-31):** New development targets the Alphex-owned
-> Rust kernel in `kernel/alphex-kernel` and the plan in
-> `docs/ALPHEX-MASTER-PLAN.md` (see ADR-0001/0002). The Linux integration notes
-> below describe the legacy Linux-distribution prototype only.
+Per [ADR-0004](../docs/adr/0004-dual-track-product-strategy.md), the repository
+has two explicitly separate tracks:
 
-# Linux kernel integration (legacy prototype)
+- **Track A — Native Rust kernel prototype (M9, QEMU-verified):**
+  `kernel/alphex-kernel` (host-tested `no_std` primitives, 143 tests),
+  `kernel/alphex-boot` (M9 Multiboot1/QEMU bring-up image, serial console
+  only, fixed tasks, volatile RAMFS, no drivers/UEFI/physical hardware), the
+  native syscall ABI in `kernel/abi/syscall.md`, and the long-term K10–K20
+  plan in [`docs/SUPER-OS-ROADMAP.md`](../docs/SUPER-OS-ROADMAP.md) /
+  [`docs/ALPHEX-MASTER-PLAN.md`](../docs/ALPHEX-MASTER-PLAN.md). Only Track A
+  may claim an Alphex-owned kernel; it is not a daily driver.
+- **Track B — Alphex on Linux (product track):** reuses the Linux kernel and
+  Debian userspace under [ADR-0005](../docs/adr/0005-linux-kernel-customization-policy.md).
+  The Linux kernel integration notes below describe Track B. Track B does not
+  own a kernel, its rootfs build is currently blocked on this host, and it has
+  no bootable installer/disk image yet; see
+  [`docs/TRACK-B-LINUX-HIGH-END.md`](../docs/TRACK-B-LINUX-HIGH-END.md).
+
+Verified state: [`docs/IMPLEMENTATION-STATUS.md`](../docs/IMPLEMENTATION-STATUS.md).
+Sprint plan: [`docs/SPRINT-7DAY-A-B.md`](../docs/SPRINT-7DAY-A-B.md).
+
+# Track B — Linux kernel integration (Alphex on Linux)
 
 Alphex uses the **Linux kernel** as its real kernel. The distribution package supplies kernel image, modules, firmware policy and security updates. Alphex does not maintain a second independent kernel and does not describe Rust user-space crates as a bootable kernel.
 

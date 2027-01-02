@@ -1,4 +1,22 @@
-# Alphex OS roadmap — Linux distribution
+# Alphex OS roadmap — Linux distribution (Track B historical roadmap)
+
+> **Track scope — Track B / Alphex on Linux historical roadmap.** Milestones
+> M0–M9 in this file are **Linux-distribution milestones for Track B**
+> (Alphex on Linux, reusing the Linux kernel under
+> [ADR-0005](adr/0005-linux-kernel-customization-policy.md)). They are
+> **separate** from the native-kernel milestones of the same names (M8/M9/etc.)
+> in `docs/ALPHEX-MASTER-PLAN.md`, `docs/IMPLEMENTATION-STATUS.md` and
+> `kernel/alphex-boot/BOOT-TEST.md`, which belong to **Track A — native Rust
+> kernel prototype**. Do not conflate the two numbering schemes.
+>
+> Current strategy: [ADR-0004](adr/0004-dual-track-product-strategy.md)
+> (dual-track). Honest high-end gap and staged program:
+> [`SUPER-OS-ROADMAP.md`](SUPER-OS-ROADMAP.md). Track B plan/build state:
+> [`TRACK-B-LINUX-HIGH-END.md`](TRACK-B-LINUX-HIGH-END.md). Verified current
+> state: [`IMPLEMENTATION-STATUS.md`](IMPLEMENTATION-STATUS.md) and
+> [`ALPHEX-RELEASE-STATUS.md`](ALPHEX-RELEASE-STATUS.md). This roadmap is
+> historical/planning material: none of its milestones is certified complete;
+> in particular no bootable image/installer exists yet.
 
 ## M0 — Linux base and source of truth
 Use the distribution-supplied Linux kernel. Maintain two editions (Desktop and Server), one shared Rust service workspace, kernel configuration requirements, package manifest and reproducible build metadata.
