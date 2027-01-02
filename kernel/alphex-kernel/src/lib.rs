@@ -13,6 +13,7 @@ pub mod heap;
 pub mod ipc;
 pub mod memory_map;
 pub mod paging;
+pub mod preemptive;
 pub mod scheduler;
 pub mod syscall;
 pub mod user_mm;

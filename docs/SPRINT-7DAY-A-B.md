@@ -52,12 +52,17 @@ external security audit, universal app compatibility.
 
 ### Session 2 — Track A: M10a scheduler design + host-tested slice model
 
-- Add a host-testable time-slice/round-robin scheduler state model in
-  `kernel/alphex-kernel` (or a small testable module) with deterministic
-  tests for slice expiry, priority/aging, blocked/waiting exclusion and
-  starvation bounds.
-- Do not yet change the boot transcript contract.
-- **Deliverable:** unit tests for general preemption policy.
+**Status: completed 2027-01-02 (host-tested model only).** Added
+`kernel/alphex-kernel/src/preemptive.rs` (`PreemptiveScheduler`): fixed-size
+preemptive time-slice model with class/priority selection, round-robin
+tie-breaking, slice expiry/refill, block/unblock, cooperative yield and
+wait-time priority aging. Five deterministic tests cover slice expiry,
+blocked-task exclusion/wakeup, normal-class starvation bound (low priority
+runs after 48 aging ticks), realtime-class dominance and idle/invalid input.
+`rustc --test -D warnings` passed **134** `alphex-kernel` tests; `no_std` rlib
+build passed. **Not wired into the boot kernel**; `BOOT-TEST.md` unchanged.
+
+- **Deliverable:** unit tests for general preemption policy. (done)
 - **Done when:** new tests pass via direct `rustc --test -D warnings`; docs
   note clearly that the boot kernel is not wired to it yet unless it is.
 
