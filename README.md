@@ -8,7 +8,9 @@
 > See `docs/IMPLEMENTATION-STATUS.md` for the verified current state and
 > [`docs/SUPER-OS-ROADMAP.md`](docs/SUPER-OS-ROADMAP.md) for the honest
 > high-end OS gap analysis and long-term staged plan (coding, security lab,
-> gaming, daily work, LLM/agent hosting; AGI is not claimed).
+> gaming, daily work, LLM/agent hosting; AGI is not claimed), and
+> [`docs/TRACK-B-LINUX-HIGH-END.md`](docs/TRACK-B-LINUX-HIGH-END.md) for the
+> Linux-based Track B profile/build plan (reuses Linux; not an own kernel).
 
 **A customized Linux operating system with a Rust-built Alphex experience.**
 

@@ -331,6 +331,10 @@ until evidence exists.
 A realistic 7-session (about 1–2 hours per session) pilot sprint is described
 in [`SPRINT-7DAY-A-B.md`](SPRINT-7DAY-A-B.md), with the dual-track decision
 recorded in [`adr/0004-dual-track-product-strategy.md`](adr/0004-dual-track-product-strategy.md).
+The Linux-based Track B profile and build plan is in
+[`TRACK-B-LINUX-HIGH-END.md`](TRACK-B-LINUX-HIGH-END.md) with kernel
+customization rules in
+[`adr/0005-linux-kernel-customization-policy.md`](adr/0005-linux-kernel-customization-policy.md).
 It produces groundwork and small verified increments, not a finished
 high-end OS.
 
