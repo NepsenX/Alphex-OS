@@ -40,7 +40,7 @@
 //!   every user buffer through `UserMemory` against the mapped user window
 //!   before copying, implements `read` (non-blocking COM1), `write`
 //!   (stdout/stderr serial), `getpid`, `exit`, `yield`, `clock`
-//!   (monotonic/boottime from the PIT tick counter; realtime unimplemented),
+//!   (monotonic/boottime from PIT ticks; realtime from CMOS RTC via `alphex-rtc`),
 //!   and `debug_log`; returns `EFAULT`, `EINVAL`, `ENOSYS` and other ABI
 //!   error codes, and runs a self-checking ring-3 ABI conformance program
 //!   (`ALPHEX_USER_MODE`, `getpid`, `clock`, `debug_log`, fault/invalid/
@@ -105,7 +105,7 @@
 //! discovery/management beyond the static frame pool, page faults handled by
 //! demand paging/COW, `brk`/`mmap`, ACPI/UEFI handoff, APIC, drivers,
 //! persistent filesystem storage, IPC/capability/mmap syscall backends, a
-//! realtime clock, and `syscall`/`sysret` MSR entry. PID 1 still runs on the
+//! NMI/RTC interrupts, and `syscall`/`sysret` MSR entry. PID 1 still runs on the
 //! coarse boot 2 MiB user page with the shared initial `SYSCALL_STACK`.
 //!
 //! Unsafe policy: this crate requires `unsafe` for port I/O, descriptor-table
@@ -139,6 +139,11 @@ use alphex_kernel::uservm::{
 };
 use alphex_kernel_core::policy::{KernelPolicy, BOOT_KERNEL_POLICY};
 use alphex_ramfs::{FsError, Handle as RamHandle, OpenFlags as RamOpenFlags, RamFs};
+use alphex_rtc::{
+    unix_seconds_to_record, CmosRegisters, REG_CENTURY, REG_DAY_OF_MONTH, REG_HOURS,
+    REG_MINUTES, REG_MONTH, REG_SECONDS, REG_STATUS_A, REG_STATUS_B, REG_YEAR, STATUS_A_UIP,
+    STATUS_B_SET,
+};
 
 // ---------------------------------------------------------------------------
 // Boot entry and assembly helpers
@@ -770,9 +775,9 @@ const COM1: u16 = 0x3F8;
 ///
 /// # Safety
 /// `port` must be an I/O port the kernel is allowed to access; this is only
-/// called with fixed COM1, PIC, PIT and POST ports.
+/// called with fixed COM1, CMOS, PIC, PIT and POST ports.
 unsafe fn outb(port: u16, value: u8) {
-    // SAFETY: caller guarantees a valid port; COM1/PIC/PIT are standard
+    // SAFETY: caller guarantees a valid port; COM1/CMOS/PIC/PIT are standard
     // legacy I/O ports used by this kernel.
     unsafe {
         core::arch::asm!("out dx, al", in("dx") port, in("al") value);
@@ -782,15 +787,87 @@ unsafe fn outb(port: u16, value: u8) {
 /// Read one byte from an x86 I/O port.
 ///
 /// # Safety
-/// `port` must be an I/O port the kernel is allowed to read (PIC ISR).
+/// `port` must be an I/O port the kernel is allowed to read (PIC ISR, CMOS
+/// data port).
 unsafe fn inb(port: u16) -> u8 {
     let value: u8;
-    // SAFETY: caller guarantees a valid port; only the PIC command ports are
-    // read through this helper.
+    // SAFETY: caller guarantees a valid port; PIC/CMOS ports are read through
+    // this helper.
     unsafe {
         core::arch::asm!("in al, dx", in("dx") port, out("al") value);
     }
     value
+}
+
+// ---------------------------------------------------------------------------
+// MC146818-compatible CMOS RTC (index port 0x70, data port 0x71)
+// ---------------------------------------------------------------------------
+
+const CMOS_INDEX: u16 = 0x70;
+const CMOS_DATA: u16 = 0x71;
+
+/// Reads one CMOS register (caller ensures external interrupts/other CPUs are
+/// not concurrently accessing port 0x70; single-core bring-up).
+///
+/// # Safety
+/// Ports 0x70/0x71 are the legacy CMOS index/data pair on x86.
+unsafe fn cmos_read(register: u8) -> u8 {
+    // SAFETY: fixed legacy CMOS ports; NMI-disable bit 7 is left clear.
+    unsafe {
+        outb(CMOS_INDEX, register & 0x7F);
+        inb(CMOS_DATA)
+    }
+}
+
+/// Reads a coherent RTC snapshot, waiting (bounded) for update-in-progress to
+/// clear and retrying if the status B SET bit is observed.
+fn read_cmos_registers() -> CmosRegisters {
+    let mut attempts = 0u32;
+    loop {
+        let mut spins = 0u32;
+        // Wait for UIP to clear; bounded so a broken RTC cannot hang boot.
+        while spins < 100_000 {
+            // SAFETY: single-core boot/syscall context accessing legacy CMOS.
+            let status_a = unsafe { cmos_read(REG_STATUS_A) };
+            if status_a & STATUS_A_UIP == 0 {
+                break;
+            }
+            spins += 1;
+        }
+        // SAFETY: single-core access to legacy CMOS registers.
+        let regs = unsafe {
+            CmosRegisters {
+                seconds: cmos_read(REG_SECONDS),
+                minutes: cmos_read(REG_MINUTES),
+                hours: cmos_read(REG_HOURS),
+                weekday: cmos_read(0x06),
+                day: cmos_read(REG_DAY_OF_MONTH),
+                month: cmos_read(REG_MONTH),
+                year: cmos_read(REG_YEAR),
+                status_a: cmos_read(REG_STATUS_A),
+                status_b: cmos_read(REG_STATUS_B),
+                century: Some(cmos_read(REG_CENTURY)),
+            }
+        };
+        if regs.update_in_progress() || regs.status_b & STATUS_B_SET != 0 {
+            attempts += 1;
+            if attempts < 4 {
+                continue;
+            }
+        }
+        return regs;
+    }
+}
+
+/// Returns current UTC Unix seconds from the CMOS RTC, falling back to the
+/// 2000-based year convention when the century register is absent/invalid.
+fn realtime_unix_seconds() -> Option<u64> {
+    let regs = read_cmos_registers();
+    let date = regs
+        .decode(true)
+        .or_else(|_| regs.decode(false))
+        .ok()?;
+    date.to_unix_seconds().ok()
 }
 
 /// Initialize COM1 as an 8N1 UART with FIFOs enabled (divisor 3 selects
@@ -3136,7 +3213,12 @@ fn dispatch_syscall(call: Syscall) -> Result<u64, SyscallError> {
                 copy_to_user(out_ptr, &record)?;
                 Ok(0)
             }
-            ClockKind::Realtime => Err(SyscallError::NotImplemented),
+            ClockKind::Realtime => {
+                let seconds = realtime_unix_seconds().ok_or(SyscallError::Io)?;
+                let record = unix_seconds_to_record(seconds);
+                copy_to_user(out_ptr, &record)?;
+                Ok(0)
+            }
         },
         Syscall::DebugLog { ptr, len } => {
             let bytes = copy_from_user(ptr, len)?;
@@ -3332,6 +3414,13 @@ pub extern "C" fn alphex_kmain(multiboot_magic: u64, multiboot_info: u64) -> ! {
     serial_write(b" handles=");
     serial_write_dec(ramfs_state.open_handle_count() as u64);
     serial_write(b"\n");
+
+    // Exercise the CMOS RTC read/decode path once during boot; fail closed if
+    // the snapshot cannot be decoded into a valid date/time.
+    if realtime_unix_seconds().is_none() {
+        serial_write(b"ALPHEX_KERNEL_PANIC\n");
+        halt_forever();
+    }
 
     breakpoint_probe_test();
 

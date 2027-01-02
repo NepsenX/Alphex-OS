@@ -892,3 +892,1230 @@ impl UserMm {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const P: u64 = USER_PAGE_SIZE;
+    const HSTART: u64 = USER_WINDOW_START + 16 * P;
+    const HMAX: u64 = USER_WINDOW_START + 64 * P;
+
+    fn new_mm() -> UserMm {
+        UserMm::new(HSTART, HMAX).unwrap()
+    }
+
+    fn err<T>(result: Result<T, UserMmError>) -> UserMmError {
+        match result {
+            Ok(_) => panic!("expected an error"),
+            Err(error) => error,
+        }
+    }
+
+    fn present_frame(mm: &UserMm, addr: u64) -> FrameId {
+        match mm.query(addr).unwrap() {
+            PageStatus::Present { frame, .. } => frame,
+            other => panic!("expected present page, got {other:?}"),
+        }
+    }
+
+    /// Exhaust the frame pool and return one of the newly allocated frames so a
+    /// test can free it later to prove recovery after OOM.
+    fn fill_pool(pool: &mut FramePool) -> FrameId {
+        let mut spare = None;
+        loop {
+            match pool.allocate() {
+                Ok(frame) => {
+                    if spare.is_none() {
+                        spare = Some(frame);
+                    }
+                }
+                Err(UserMmError::OutOfMemory) => {
+                    return spare.expect("pool had at least one free frame");
+                }
+                Err(other) => panic!("unexpected frame allocation error: {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn window_constants_match_kernel_and_uservm() {
+        assert_eq!(USER_PAGE_SIZE, 4096);
+        assert_eq!(USER_WINDOW_START, crate::uservm::USER_WINDOW_START);
+        assert_eq!(USER_WINDOW_END, crate::uservm::USER_WINDOW_END);
+        assert_eq!(USER_WINDOW_SIZE, 2 * 1024 * 1024);
+        assert_eq!(USER_PAGE_COUNT, 512);
+        assert_eq!((USER_PAGE_COUNT as u64) * USER_PAGE_SIZE, USER_WINDOW_SIZE);
+        assert!(USER_WINDOW_START < USER_WINDOW_END);
+        assert_eq!(USER_WINDOW_START % P, 0);
+        assert_eq!(USER_WINDOW_END % P, 0);
+        assert_eq!(MAX_FRAMES, 1024);
+    }
+
+    #[test]
+    fn permissions_validate_wx_and_convert_to_page_flags() {
+        assert!(Perms::NONE.validate().is_ok());
+        assert!(Perms::RO.validate().is_ok());
+        assert!(Perms::RW.validate().is_ok());
+        assert!(Perms::RX.validate().is_ok());
+        assert_eq!(
+            Perms::RW.union(Perms::EXEC).validate(),
+            Err(UserMmError::WxViolation)
+        );
+        assert_eq!(
+            Perms::RW.union(Perms::EXEC).to_page_flags(),
+            Err(UserMmError::WxViolation)
+        );
+        assert!(!Perms::RW.union(Perms::EXEC).is_valid_wx());
+        assert!(Perms::RX.contains(Perms::EXEC));
+        assert!(!Perms::RX.contains(Perms::WRITE));
+        assert_eq!(Perms::RW.without(Perms::WRITE), Perms::RO);
+        assert_eq!(Perms::RW.union(Perms::EXEC).bits(), 7);
+        assert_eq!(Access::Read.required_perm(), Perms::READ);
+        assert_eq!(Access::Write.required_perm(), Perms::WRITE);
+        assert_eq!(Access::Execute.required_perm(), Perms::EXEC);
+
+        let rw_flags = Perms::RW.to_page_flags().unwrap();
+        assert!(rw_flags.contains(crate::paging::PageFlags::PRESENT));
+        assert!(rw_flags.contains(crate::paging::PageFlags::USER));
+        assert!(rw_flags.contains(crate::paging::PageFlags::WRITABLE));
+        assert!(rw_flags.contains(crate::paging::PageFlags::NO_EXECUTE));
+
+        let rx_flags = Perms::RX.to_page_flags().unwrap();
+        assert!(rx_flags.contains(crate::paging::PageFlags::PRESENT));
+        assert!(!rx_flags.contains(crate::paging::PageFlags::WRITABLE));
+        assert!(!rx_flags.contains(crate::paging::PageFlags::NO_EXECUTE));
+    }
+
+    #[test]
+    fn frame_pool_tracks_refcounts_and_zero_state() {
+        let mut pool = FramePool::new();
+        assert_eq!(pool.capacity(), MAX_FRAMES);
+        assert_eq!(pool.allocated_frames(), 0);
+
+        let frame = pool.allocate().unwrap();
+        assert_eq!(frame.raw(), 0);
+        assert_eq!(frame.phys_addr(), Some(crate::PhysAddr::new(0)));
+        assert_eq!(pool.refcount(frame), Ok(1));
+        assert_eq!(pool.is_zeroed(frame), Ok(true));
+        assert_eq!(pool.allocated_frames(), 1);
+
+        pool.retain(frame).unwrap();
+        assert_eq!(pool.refcount(frame), Ok(2));
+        assert_eq!(pool.release(frame), Ok(false));
+        assert_eq!(pool.refcount(frame), Ok(1));
+        assert_eq!(pool.release(frame), Ok(true));
+        assert_eq!(pool.refcount(frame), Ok(0));
+        assert_eq!(pool.allocated_frames(), 0);
+        assert_eq!(pool.is_zeroed(frame), Err(UserMmError::RefcountUnderflow));
+
+        let frame_one = pool.allocate().unwrap();
+        assert_eq!(frame_one.raw(), 1);
+        assert_eq!(frame_one.phys_addr(), Some(crate::PhysAddr::new(P)));
+        let next = pool.allocate().unwrap();
+        assert_eq!(next.raw(), 2);
+        assert_eq!(next.phys_addr(), Some(crate::PhysAddr::new(2 * P)));
+    }
+
+    #[test]
+    fn frame_pool_rejects_double_free_and_refcount_underflow() {
+        let mut pool = FramePool::new();
+        let frame = pool.allocate().unwrap();
+        assert_eq!(pool.free(frame), Ok(()));
+        assert_eq!(pool.free(frame), Err(UserMmError::DoubleFree));
+        assert_eq!(pool.release(frame), Err(UserMmError::RefcountUnderflow));
+        assert_eq!(pool.retain(frame), Err(UserMmError::RefcountUnderflow));
+        assert_eq!(pool.is_zeroed(frame), Err(UserMmError::RefcountUnderflow));
+
+        let shared = pool.allocate().unwrap();
+        pool.retain(shared).unwrap();
+        assert_eq!(pool.free(shared), Err(UserMmError::FrameStillReferenced));
+        assert_eq!(pool.refcount(shared), Ok(2));
+        assert_eq!(pool.release(shared), Ok(false));
+        assert_eq!(pool.release(shared), Ok(true));
+        assert_eq!(pool.release(shared), Err(UserMmError::RefcountUnderflow));
+    }
+
+    #[test]
+    fn frame_pool_rejects_invalid_frames() {
+        let mut pool = FramePool::new();
+        let invalid = FrameId::from_raw(MAX_FRAMES);
+        assert_eq!(pool.refcount(invalid), Err(UserMmError::InvalidFrame));
+        assert_eq!(pool.is_zeroed(invalid), Err(UserMmError::InvalidFrame));
+        assert_eq!(pool.retain(invalid), Err(UserMmError::InvalidFrame));
+        assert_eq!(pool.release(invalid), Err(UserMmError::InvalidFrame));
+        assert_eq!(pool.free(invalid), Err(UserMmError::InvalidFrame));
+    }
+
+    #[test]
+    fn frame_pool_capacity_is_bounded_and_reuses_freed_frames() {
+        let mut pool = FramePool::new();
+        for expected in 0..MAX_FRAMES {
+            let frame = pool.allocate().unwrap();
+            assert_eq!(frame.raw(), expected);
+        }
+        assert_eq!(pool.allocated_frames(), MAX_FRAMES);
+        assert_eq!(pool.allocate(), Err(UserMmError::OutOfMemory));
+
+        let last = FrameId::from_raw(MAX_FRAMES - 1);
+        pool.free(last).unwrap();
+        assert_eq!(pool.allocated_frames(), MAX_FRAMES - 1);
+        assert_eq!(pool.allocate().unwrap(), last);
+        assert_eq!(pool.allocate(), Err(UserMmError::OutOfMemory));
+    }
+
+    #[test]
+    fn frame_pool_refcount_overflow_is_rejected() {
+        let mut pool = FramePool::new();
+        let frame = pool.allocate().unwrap();
+        for _ in 1..u16::MAX {
+            pool.retain(frame).unwrap();
+        }
+        assert_eq!(pool.refcount(frame), Ok(u16::MAX));
+        assert_eq!(pool.retain(frame), Err(UserMmError::RefcountOverflow));
+        assert_eq!(pool.refcount(frame), Ok(u16::MAX));
+    }
+
+    #[test]
+    fn new_rejects_invalid_heap_bounds() {
+        assert_eq!(
+            err(UserMm::new(HSTART + 1, HMAX)),
+            UserMmError::Unaligned
+        );
+        assert_eq!(
+            err(UserMm::new(HSTART, HMAX + 1)),
+            UserMmError::Unaligned
+        );
+        assert_eq!(
+            err(UserMm::new(USER_WINDOW_START - P, HMAX)),
+            UserMmError::InvalidHeapBounds
+        );
+        assert_eq!(
+            err(UserMm::new(HSTART, USER_WINDOW_END + P)),
+            UserMmError::InvalidHeapBounds
+        );
+        assert_eq!(
+            err(UserMm::new(HMAX, HSTART)),
+            UserMmError::InvalidHeapBounds
+        );
+
+        let mm = new_mm();
+        assert_eq!(mm.heap_start(), HSTART);
+        assert_eq!(mm.heap_break(), HSTART);
+        assert_eq!(mm.heap_max(), HMAX);
+        assert_eq!(mm.mapped_pages(), 0);
+        assert_eq!(mm.reserved_pages(), 0);
+        assert_eq!(mm.present_pages(), 0);
+
+        let empty = UserMm::new(HSTART, HSTART).unwrap();
+        assert_eq!(empty.heap_break(), HSTART);
+    }
+
+    #[test]
+    fn mmap_rejects_invalid_ranges_and_permissions() {
+        let mut mm = new_mm();
+        let base = USER_WINDOW_START;
+        assert_eq!(
+            err(mm.mmap_anon(base, 0, Perms::RW)),
+            UserMmError::EmptyRange
+        );
+        assert_eq!(
+            err(mm.mmap_anon(base + 1, P, Perms::RW)),
+            UserMmError::Unaligned
+        );
+        assert_eq!(
+            err(mm.mmap_anon(base, P + 1, Perms::RW)),
+            UserMmError::Unaligned
+        );
+        assert_eq!(
+            err(mm.mmap_anon(base - P, P, Perms::RW)),
+            UserMmError::OutOfWindow
+        );
+        assert_eq!(
+            err(mm.mmap_anon(USER_WINDOW_END, P, Perms::RW)),
+            UserMmError::OutOfWindow
+        );
+        assert_eq!(
+            err(mm.mmap_anon(USER_WINDOW_END - P, 2 * P, Perms::RW)),
+            UserMmError::OutOfWindow
+        );
+        assert_eq!(
+            err(mm.mmap_anon(base, u64::MAX & !(P - 1), Perms::RW)),
+            UserMmError::Overflow
+        );
+        assert_eq!(
+            err(mm.mmap_anon(base, USER_WINDOW_SIZE + P, Perms::RW)),
+            UserMmError::TooLarge
+        );
+        assert_eq!(
+            err(mm.mmap_anon(
+                base,
+                P,
+                Perms::NONE.union(Perms::WRITE).union(Perms::EXEC)
+            )),
+            UserMmError::WxViolation
+        );
+        assert_eq!(mm.mapped_pages(), 0);
+
+        mm.mmap_anon(USER_WINDOW_END - P, P, Perms::RO).unwrap();
+        assert_eq!(mm.mapped_pages(), 1);
+        assert_eq!(mm.reserved_pages(), 1);
+    }
+
+    #[test]
+    fn mmap_reserves_not_present_and_faults_demand_zero() {
+        let mut mm = new_mm();
+        let mut pool = FramePool::new();
+        let base = USER_WINDOW_START;
+
+        mm.mmap_anon(base, 2 * P, Perms::RW).unwrap();
+        assert_eq!(mm.mapped_pages(), 2);
+        assert_eq!(mm.reserved_pages(), 2);
+        assert_eq!(mm.present_pages(), 0);
+        assert_eq!(
+            mm.query(base + 123).unwrap(),
+            PageStatus::Reserved {
+                perms: Perms::RW,
+                kind: RegionKind::Mmap,
+            }
+        );
+
+        let first = mm.fault(base, Access::Read, &mut pool).unwrap();
+        let first_frame = match first {
+            FaultOutcome::DemandZero { frame } => frame,
+            other => panic!("expected demand-zero fault, got {other:?}"),
+        };
+        assert_eq!(pool.is_zeroed(first_frame), Ok(true));
+        assert_eq!(mm.present_pages(), 1);
+        assert_eq!(mm.reserved_pages(), 1);
+        assert_eq!(
+            mm.query(base).unwrap(),
+            PageStatus::Present {
+                frame: first_frame,
+                perms: Perms::RW,
+                cow: false,
+                kind: RegionKind::Mmap,
+            }
+        );
+        assert_eq!(
+            mm.fault(base + P - 1, Access::Read, &mut pool).unwrap(),
+            FaultOutcome::AlreadyPresent { frame: first_frame }
+        );
+
+        let second = mm.fault(base + P, Access::Write, &mut pool).unwrap();
+        let second_frame = match second {
+            FaultOutcome::DemandZero { frame } => frame,
+            other => panic!("expected demand-zero fault, got {other:?}"),
+        };
+        assert_ne!(first_frame, second_frame);
+        assert_eq!(pool.is_zeroed(second_frame), Ok(false));
+        assert_eq!(pool.allocated_frames(), 2);
+        assert_eq!(mm.present_pages(), 2);
+        assert_eq!(mm.reserved_pages(), 0);
+    }
+
+    #[test]
+    fn mmap_rejects_overlap_and_preserves_existing_mapping() {
+        let mut mm = new_mm();
+        let mut pool = FramePool::new();
+        let base = USER_WINDOW_START;
+
+        mm.mmap_anon(base, 2 * P, Perms::RW).unwrap();
+        assert_eq!(
+            err(mm.mmap_anon(base, P, Perms::RO)),
+            UserMmError::Overlap
+        );
+        assert_eq!(
+            err(mm.mmap_anon(base + P, P, Perms::RO)),
+            UserMmError::Overlap
+        );
+        assert_eq!(
+            err(mm.mmap_anon(base, 3 * P, Perms::RO)),
+            UserMmError::Overlap
+        );
+        assert_eq!(
+            mm.query(base).unwrap(),
+            PageStatus::Reserved {
+                perms: Perms::RW,
+                kind: RegionKind::Mmap,
+            }
+        );
+        assert_eq!(mm.mapped_pages(), 2);
+
+        mm.brk(HSTART + P, &mut pool).unwrap();
+        assert_eq!(
+            err(mm.mmap_anon(HSTART, P, Perms::RO)),
+            UserMmError::Overlap
+        );
+        assert_eq!(mm.mapped_pages(), 3);
+
+        mm.mmap_anon(base + 2 * P, 2 * P, Perms::RO).unwrap();
+        assert_eq!(mm.mapped_pages(), 5);
+    }
+
+    #[test]
+    fn mmap_adjacent_ranges_and_partial_munmap_split() {
+        let mut mm = new_mm();
+        let mut pool = FramePool::new();
+        let base = USER_WINDOW_START;
+
+        mm.mmap_anon(base, 3 * P, Perms::RW).unwrap();
+        for page in 0..3 {
+            mm.fault(base + page * P, Access::Write, &mut pool)
+                .unwrap();
+        }
+        let f0 = present_frame(&mm, base);
+        let f1 = present_frame(&mm, base + P);
+        let f2 = present_frame(&mm, base + 2 * P);
+        assert_eq!(pool.allocated_frames(), 3);
+
+        mm.munmap(base + P, P, &mut pool).unwrap();
+        assert_eq!(mm.query(base + P).unwrap(), PageStatus::Unmapped);
+        assert_eq!(present_frame(&mm, base), f0);
+        assert_eq!(present_frame(&mm, base + 2 * P), f2);
+        assert_eq!(pool.refcount(f1), Ok(0));
+        assert_eq!(pool.allocated_frames(), 2);
+        assert_eq!(mm.mapped_pages(), 2);
+        assert_eq!(mm.present_pages(), 2);
+
+        mm.munmap(base, P, &mut pool).unwrap();
+        mm.munmap(base + 2 * P, P, &mut pool).unwrap();
+        assert_eq!(mm.query(base).unwrap(), PageStatus::Unmapped);
+        assert_eq!(mm.query(base + 2 * P).unwrap(), PageStatus::Unmapped);
+        assert_eq!(mm.mapped_pages(), 0);
+        assert_eq!(pool.allocated_frames(), 0);
+        assert_eq!(pool.refcount(f0), Ok(0));
+        assert_eq!(pool.refcount(f2), Ok(0));
+    }
+
+    #[test]
+    fn munmap_rejects_invalid_ranges_atomically() {
+        let mut mm = new_mm();
+        let mut pool = FramePool::new();
+        let base = USER_WINDOW_START;
+
+        mm.mmap_anon(base, 2 * P, Perms::RW).unwrap();
+        mm.fault(base, Access::Write, &mut pool).unwrap();
+        let frame = present_frame(&mm, base);
+
+        assert_eq!(
+            err(mm.munmap(base + 2 * P, P, &mut pool)),
+            UserMmError::NotMapped
+        );
+        assert_eq!(
+            err(mm.munmap(base, 3 * P, &mut pool)),
+            UserMmError::NotMapped
+        );
+        assert_eq!(pool.refcount(frame), Ok(1));
+        assert_eq!(
+            mm.query(base).unwrap(),
+            PageStatus::Present {
+                frame,
+                perms: Perms::RW,
+                cow: false,
+                kind: RegionKind::Mmap,
+            }
+        );
+        assert_eq!(
+            mm.query(base + P).unwrap(),
+            PageStatus::Reserved {
+                perms: Perms::RW,
+                kind: RegionKind::Mmap,
+            }
+        );
+
+        assert_eq!(
+            err(mm.munmap(base, 0, &mut pool)),
+            UserMmError::EmptyRange
+        );
+        assert_eq!(
+            err(mm.munmap(base + 1, P, &mut pool)),
+            UserMmError::Unaligned
+        );
+        assert_eq!(
+            err(mm.munmap(base - P, P, &mut pool)),
+            UserMmError::OutOfWindow
+        );
+        assert_eq!(
+            err(mm.munmap(USER_WINDOW_END - P, 2 * P, &mut pool)),
+            UserMmError::OutOfWindow
+        );
+        assert_eq!(mm.mapped_pages(), 2);
+    }
+
+    #[test]
+    fn munmap_rejects_heap_pages() {
+        let mut mm = new_mm();
+        let mut pool = FramePool::new();
+
+        mm.brk(HSTART + 2 * P, &mut pool).unwrap();
+        mm.fault(HSTART, Access::Write, &mut pool).unwrap();
+        let frame = present_frame(&mm, HSTART);
+
+        assert_eq!(
+            err(mm.munmap(HSTART, P, &mut pool)),
+            UserMmError::HeapPage
+        );
+        assert_eq!(
+            err(mm.munmap(HSTART + P, P, &mut pool)),
+            UserMmError::HeapPage
+        );
+        assert_eq!(pool.refcount(frame), Ok(1));
+        assert!(mm.query(HSTART).unwrap().is_present());
+        assert!(mm.query(HSTART + P).unwrap().is_mapped());
+    }
+
+    #[test]
+    fn munmap_shared_cow_frame_decrements_refcount() {
+        let mut mm = new_mm();
+        let mut pool = FramePool::new();
+        let base = USER_WINDOW_START;
+
+        mm.mmap_anon(base, P, Perms::RW).unwrap();
+        mm.fault(base, Access::Read, &mut pool).unwrap();
+        let shared = present_frame(&mm, base);
+        let mut child = mm.fork(&mut pool).unwrap();
+        assert_eq!(pool.refcount(shared), Ok(2));
+
+        mm.munmap(base, P, &mut pool).unwrap();
+        assert_eq!(pool.refcount(shared), Ok(1));
+        assert_eq!(pool.allocated_frames(), 1);
+        assert_eq!(mm.query(base).unwrap(), PageStatus::Unmapped);
+        assert_eq!(present_frame(&child, base), shared);
+
+        let copied = match child.fault(base, Access::Write, &mut pool).unwrap() {
+            FaultOutcome::CowCopied {
+                old_frame,
+                new_frame,
+            } => {
+                assert_eq!(old_frame, shared);
+                assert_ne!(new_frame, shared);
+                new_frame
+            }
+            other => panic!("expected COW copy, got {other:?}"),
+        };
+        assert_eq!(pool.refcount(shared), Ok(0));
+        assert_eq!(pool.refcount(copied), Ok(1));
+        assert_eq!(pool.allocated_frames(), 1);
+
+        child.munmap(base, P, &mut pool).unwrap();
+        assert_eq!(pool.allocated_frames(), 0);
+    }
+
+    #[test]
+    fn brk_grows_lazily_and_faults_demand_zero() {
+        let mut mm = new_mm();
+        let mut pool = FramePool::new();
+
+        assert_eq!(mm.heap_break(), HSTART);
+        mm.brk(HSTART + 2 * P, &mut pool).unwrap();
+        assert_eq!(mm.heap_break(), HSTART + 2 * P);
+        assert_eq!(mm.mapped_pages(), 2);
+        assert_eq!(mm.reserved_pages(), 2);
+        assert_eq!(mm.present_pages(), 0);
+        assert_eq!(
+            mm.query(HSTART).unwrap(),
+            PageStatus::Reserved {
+                perms: Perms::RW,
+                kind: RegionKind::Heap,
+            }
+        );
+
+        let first = match mm.fault(HSTART, Access::Read, &mut pool).unwrap() {
+            FaultOutcome::DemandZero { frame } => frame,
+            other => panic!("expected demand-zero fault, got {other:?}"),
+        };
+        assert_eq!(pool.is_zeroed(first), Ok(true));
+        let second = match mm.fault(HSTART + P, Access::Write, &mut pool).unwrap() {
+            FaultOutcome::DemandZero { frame } => frame,
+            other => panic!("expected demand-zero fault, got {other:?}"),
+        };
+        assert_ne!(first, second);
+        assert_eq!(pool.is_zeroed(second), Ok(false));
+        assert_eq!(mm.present_pages(), 2);
+        assert_eq!(mm.reserved_pages(), 0);
+    }
+
+    #[test]
+    fn brk_shrinks_releases_frames_and_regrow_zeroes() {
+        let mut mm = new_mm();
+        let mut pool = FramePool::new();
+
+        mm.brk(HSTART + 2 * P, &mut pool).unwrap();
+        mm.fault(HSTART, Access::Write, &mut pool).unwrap();
+        mm.fault(HSTART + P, Access::Write, &mut pool).unwrap();
+        let f0 = present_frame(&mm, HSTART);
+        let f1 = present_frame(&mm, HSTART + P);
+        assert_eq!(pool.allocated_frames(), 2);
+
+        mm.brk(HSTART + P, &mut pool).unwrap();
+        assert_eq!(mm.heap_break(), HSTART + P);
+        assert_eq!(mm.query(HSTART + P).unwrap(), PageStatus::Unmapped);
+        assert_eq!(pool.refcount(f1), Ok(0));
+        assert_eq!(pool.refcount(f0), Ok(1));
+        assert_eq!(mm.present_pages(), 1);
+
+        mm.brk(HSTART, &mut pool).unwrap();
+        assert_eq!(mm.query(HSTART).unwrap(), PageStatus::Unmapped);
+        assert_eq!(pool.allocated_frames(), 0);
+
+        mm.brk(HSTART + 2 * P, &mut pool).unwrap();
+        assert_eq!(mm.present_pages(), 0);
+        assert_eq!(mm.reserved_pages(), 2);
+        let regrown = match mm.fault(HSTART + P, Access::Read, &mut pool).unwrap() {
+            FaultOutcome::DemandZero { frame } => frame,
+            other => panic!("expected demand-zero fault, got {other:?}"),
+        };
+        assert_eq!(pool.is_zeroed(regrown), Ok(true));
+    }
+
+    #[test]
+    fn brk_rejects_out_of_bounds_and_unaligned() {
+        let mut mm = new_mm();
+        let mut pool = FramePool::new();
+
+        assert_eq!(
+            err(mm.brk(HSTART - P, &mut pool)),
+            UserMmError::BelowHeapStart
+        );
+        assert_eq!(
+            err(mm.brk(HMAX + P, &mut pool)),
+            UserMmError::AboveHeapMax
+        );
+        assert_eq!(
+            err(mm.brk(HSTART + 1, &mut pool)),
+            UserMmError::Unaligned
+        );
+        assert_eq!(mm.heap_break(), HSTART);
+        assert_eq!(mm.mapped_pages(), 0);
+
+        mm.brk(HMAX, &mut pool).unwrap();
+        assert_eq!(mm.heap_break(), HMAX);
+        assert_eq!(err(mm.brk(HMAX + P, &mut pool)), UserMmError::AboveHeapMax);
+        mm.brk(HSTART, &mut pool).unwrap();
+        assert_eq!(mm.heap_break(), HSTART);
+        assert_eq!(mm.mapped_pages(), 0);
+    }
+
+    #[test]
+    fn brk_and_mmap_do_not_overlap() {
+        let mut mm = new_mm();
+        let mut pool = FramePool::new();
+
+        mm.mmap_anon(HSTART + 2 * P, P, Perms::RO).unwrap();
+        assert_eq!(
+            err(mm.brk(HSTART + 3 * P, &mut pool)),
+            UserMmError::Overlap
+        );
+        assert_eq!(mm.heap_break(), HSTART);
+        assert_eq!(mm.mapped_pages(), 1);
+
+        mm.brk(HSTART + 2 * P, &mut pool).unwrap();
+        assert_eq!(mm.heap_break(), HSTART + 2 * P);
+        assert_eq!(
+            mm.query(HSTART + 2 * P).unwrap(),
+            PageStatus::Reserved {
+                perms: Perms::RO,
+                kind: RegionKind::Mmap,
+            }
+        );
+        assert_eq!(
+            err(mm.munmap(HSTART, P, &mut pool)),
+            UserMmError::HeapPage
+        );
+
+        mm.brk(HSTART, &mut pool).unwrap();
+        assert_eq!(mm.query(HSTART).unwrap(), PageStatus::Unmapped);
+        assert_eq!(mm.query(HSTART + P).unwrap(), PageStatus::Unmapped);
+        assert!(mm.query(HSTART + 2 * P).unwrap().is_mapped());
+
+        mm.brk(HSTART + P, &mut pool).unwrap();
+        assert_eq!(
+            err(mm.brk(HSTART + 3 * P, &mut pool)),
+            UserMmError::Overlap
+        );
+        assert_eq!(mm.heap_break(), HSTART + P);
+        assert_eq!(mm.query(HSTART + P).unwrap(), PageStatus::Unmapped);
+
+        mm.munmap(HSTART + 2 * P, P, &mut pool).unwrap();
+        mm.brk(HSTART + 3 * P, &mut pool).unwrap();
+        assert_eq!(mm.heap_break(), HSTART + 3 * P);
+        assert_eq!(mm.mapped_pages(), 3);
+        assert_eq!(mm.reserved_pages(), 3);
+    }
+
+    #[test]
+    fn fork_shares_frames_and_marks_writable_pages_cow() {
+        let mut mm = new_mm();
+        let mut pool = FramePool::new();
+        let base = USER_WINDOW_START;
+
+        mm.mmap_anon(base, 2 * P, Perms::RW).unwrap();
+        mm.mmap_anon(base + 2 * P, P, Perms::RX).unwrap();
+        mm.fault(base, Access::Write, &mut pool).unwrap();
+        mm.fault(base + P, Access::Read, &mut pool).unwrap();
+        mm.fault(base + 2 * P, Access::Read, &mut pool).unwrap();
+        let f0 = present_frame(&mm, base);
+        let f1 = present_frame(&mm, base + P);
+        let fx = present_frame(&mm, base + 2 * P);
+
+        let child = mm.fork(&mut pool).unwrap();
+        assert_eq!(child.heap_start(), mm.heap_start());
+        assert_eq!(child.heap_break(), mm.heap_break());
+        assert_eq!(child.heap_max(), mm.heap_max());
+        assert_eq!(pool.refcount(f0), Ok(2));
+        assert_eq!(pool.refcount(f1), Ok(2));
+        assert_eq!(pool.refcount(fx), Ok(2));
+
+        for (addr, frame) in [(base, f0), (base + P, f1)] {
+            for process in [&mm, &child] {
+                assert_eq!(
+                    process.query(addr).unwrap(),
+                    PageStatus::Present {
+                        frame,
+                        perms: Perms::RO,
+                        cow: true,
+                        kind: RegionKind::Mmap,
+                    }
+                );
+                let status = process.query(addr).unwrap();
+                assert!(status.allows_access(Access::Read));
+                assert!(status.allows_access(Access::Write));
+                assert!(!status.allows_access(Access::Execute));
+                assert!(
+                    process
+                        .validate_user_buffer(addr, P, Access::Write)
+                        .is_ok()
+                );
+            }
+        }
+
+        for process in [&mm, &child] {
+            assert_eq!(
+                process.query(base + 2 * P).unwrap(),
+                PageStatus::Present {
+                    frame: fx,
+                    perms: Perms::RX,
+                    cow: false,
+                    kind: RegionKind::Mmap,
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn fork_copies_reserved_pages_as_independent_reservations() {
+        let mut mm = new_mm();
+        let mut pool = FramePool::new();
+        let base = USER_WINDOW_START;
+
+        mm.mmap_anon(base, 2 * P, Perms::RW).unwrap();
+        mm.fault(base, Access::Write, &mut pool).unwrap();
+        let shared = present_frame(&mm, base);
+        let mut child = mm.fork(&mut pool).unwrap();
+        assert_eq!(pool.refcount(shared), Ok(2));
+        assert_eq!(
+            child.query(base + P).unwrap(),
+            PageStatus::Reserved {
+                perms: Perms::RW,
+                kind: RegionKind::Mmap,
+            }
+        );
+
+        let child_frame = match child.fault(base + P, Access::Read, &mut pool).unwrap() {
+            FaultOutcome::DemandZero { frame } => frame,
+            other => panic!("expected demand-zero fault, got {other:?}"),
+        };
+        assert_eq!(
+            mm.query(base + P).unwrap(),
+            PageStatus::Reserved {
+                perms: Perms::RW,
+                kind: RegionKind::Mmap,
+            }
+        );
+        let parent_frame = match mm.fault(base + P, Access::Read, &mut pool).unwrap() {
+            FaultOutcome::DemandZero { frame } => frame,
+            other => panic!("expected demand-zero fault, got {other:?}"),
+        };
+        assert_ne!(child_frame, parent_frame);
+        assert_ne!(child_frame, shared);
+        assert_ne!(parent_frame, shared);
+        assert_eq!(pool.allocated_frames(), 3);
+        assert_eq!(pool.refcount(shared), Ok(2));
+        assert_eq!(pool.refcount(child_frame), Ok(1));
+        assert_eq!(pool.refcount(parent_frame), Ok(1));
+    }
+
+    #[test]
+    fn cow_write_fault_allocates_private_copy_and_restores_write() {
+        let mut mm = new_mm();
+        let mut pool = FramePool::new();
+        let base = USER_WINDOW_START;
+
+        mm.mmap_anon(base, P, Perms::RW).unwrap();
+        mm.fault(base, Access::Write, &mut pool).unwrap();
+        let shared = present_frame(&mm, base);
+        let mut child = mm.fork(&mut pool).unwrap();
+        assert_eq!(pool.refcount(shared), Ok(2));
+        assert_eq!(
+            child.fault(base, Access::Execute, &mut pool),
+            Err(UserMmError::ProtectionFault)
+        );
+        assert_eq!(
+            child.fault(base, Access::Read, &mut pool).unwrap(),
+            FaultOutcome::AlreadyPresent { frame: shared }
+        );
+
+        let private = match child.fault(base, Access::Write, &mut pool).unwrap() {
+            FaultOutcome::CowCopied {
+                old_frame,
+                new_frame,
+            } => {
+                assert_eq!(old_frame, shared);
+                assert_ne!(new_frame, shared);
+                new_frame
+            }
+            other => panic!("expected COW copy, got {other:?}"),
+        };
+        assert_eq!(pool.refcount(shared), Ok(1));
+        assert_eq!(pool.refcount(private), Ok(1));
+        assert_eq!(pool.allocated_frames(), 2);
+        assert_eq!(
+            child.query(base).unwrap(),
+            PageStatus::Present {
+                frame: private,
+                perms: Perms::RW,
+                cow: false,
+                kind: RegionKind::Mmap,
+            }
+        );
+        assert_eq!(
+            mm.query(base).unwrap(),
+            PageStatus::Present {
+                frame: shared,
+                perms: Perms::RO,
+                cow: true,
+                kind: RegionKind::Mmap,
+            }
+        );
+        assert_eq!(
+            child.fault(base, Access::Write, &mut pool).unwrap(),
+            FaultOutcome::AlreadyPresent { frame: private }
+        );
+
+        let parent_new = match mm.fault(base, Access::Write, &mut pool).unwrap() {
+            FaultOutcome::CowCopied {
+                old_frame,
+                new_frame,
+            } => {
+                assert_eq!(old_frame, shared);
+                assert_ne!(new_frame, private);
+                new_frame
+            }
+            other => panic!("expected COW copy, got {other:?}"),
+        };
+        assert_eq!(pool.refcount(shared), Ok(0));
+        assert_eq!(pool.refcount(private), Ok(1));
+        assert_eq!(pool.refcount(parent_new), Ok(1));
+        assert_eq!(pool.allocated_frames(), 2);
+        assert_eq!(
+            mm.query(base).unwrap(),
+            PageStatus::Present {
+                frame: parent_new,
+                perms: Perms::RW,
+                cow: false,
+                kind: RegionKind::Mmap,
+            }
+        );
+        assert_eq!(present_frame(&child, base), private);
+    }
+
+    #[test]
+    fn repeated_fork_shares_cow_frame_until_each_process_writes() {
+        let mut mm = new_mm();
+        let mut pool = FramePool::new();
+        let base = USER_WINDOW_START;
+
+        mm.mmap_anon(base, P, Perms::RW).unwrap();
+        mm.fault(base, Access::Read, &mut pool).unwrap();
+        let shared = present_frame(&mm, base);
+        let mut child1 = mm.fork(&mut pool).unwrap();
+        let mut child2 = mm.fork(&mut pool).unwrap();
+        assert_eq!(pool.refcount(shared), Ok(3));
+        for process in [&mm, &child1, &child2] {
+            assert_eq!(
+                process.query(base).unwrap(),
+                PageStatus::Present {
+                    frame: shared,
+                    perms: Perms::RO,
+                    cow: true,
+                    kind: RegionKind::Mmap,
+                }
+            );
+        }
+
+        let copy1 = match child1.fault(base, Access::Write, &mut pool).unwrap() {
+            FaultOutcome::CowCopied { new_frame, .. } => new_frame,
+            other => panic!("expected COW copy, got {other:?}"),
+        };
+        assert_eq!(pool.refcount(shared), Ok(2));
+        let copy2 = match child2.fault(base, Access::Write, &mut pool).unwrap() {
+            FaultOutcome::CowCopied { new_frame, .. } => new_frame,
+            other => panic!("expected COW copy, got {other:?}"),
+        };
+        assert_eq!(pool.refcount(shared), Ok(1));
+        let copy_parent = match mm.fault(base, Access::Write, &mut pool).unwrap() {
+            FaultOutcome::CowCopied { new_frame, .. } => new_frame,
+            other => panic!("expected COW copy, got {other:?}"),
+        };
+        assert_eq!(pool.refcount(shared), Ok(0));
+        assert_ne!(copy1, copy2);
+        assert_ne!(copy1, copy_parent);
+        assert_ne!(copy2, copy_parent);
+        assert_eq!(pool.allocated_frames(), 3);
+        for (process, expected) in [
+            (&mm, copy_parent),
+            (&child1, copy1),
+            (&child2, copy2),
+        ] {
+            assert_eq!(
+                process.query(base).unwrap(),
+                PageStatus::Present {
+                    frame: expected,
+                    perms: Perms::RW,
+                    cow: false,
+                    kind: RegionKind::Mmap,
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn protection_faults_and_nx_are_enforced() {
+        let mut mm = new_mm();
+        let mut pool = FramePool::new();
+        let base = USER_WINDOW_START;
+
+        mm.mmap_anon(base, P, Perms::NONE).unwrap();
+        for access in [Access::Read, Access::Write, Access::Execute] {
+            assert_eq!(
+                mm.fault(base, access, &mut pool),
+                Err(UserMmError::ProtectionFault)
+            );
+        }
+        assert_eq!(
+            mm.query(base).unwrap(),
+            PageStatus::Reserved {
+                perms: Perms::NONE,
+                kind: RegionKind::Mmap,
+            }
+        );
+        assert_eq!(pool.allocated_frames(), 0);
+
+        mm.mmap_anon(base + P, P, Perms::RO).unwrap();
+        let ro_frame = match mm.fault(base + P, Access::Read, &mut pool).unwrap() {
+            FaultOutcome::DemandZero { frame } => frame,
+            other => panic!("expected demand-zero fault, got {other:?}"),
+        };
+        assert_eq!(
+            mm.fault(base + P, Access::Write, &mut pool),
+            Err(UserMmError::ProtectionFault)
+        );
+        assert_eq!(
+            mm.fault(base + P, Access::Execute, &mut pool),
+            Err(UserMmError::ProtectionFault)
+        );
+        assert_eq!(
+            mm.query(base + P).unwrap(),
+            PageStatus::Present {
+                frame: ro_frame,
+                perms: Perms::RO,
+                cow: false,
+                kind: RegionKind::Mmap,
+            }
+        );
+
+        mm.mmap_anon(base + 2 * P, P, Perms::RX).unwrap();
+        let rx_frame = match mm.fault(base + 2 * P, Access::Execute, &mut pool).unwrap() {
+            FaultOutcome::DemandZero { frame } => frame,
+            other => panic!("expected demand-zero fault, got {other:?}"),
+        };
+        assert_eq!(pool.is_zeroed(rx_frame), Ok(true));
+        assert_eq!(
+            mm.fault(base + 2 * P, Access::Write, &mut pool),
+            Err(UserMmError::ProtectionFault)
+        );
+        assert_eq!(
+            mm.fault(base + 2 * P, Access::Read, &mut pool).unwrap(),
+            FaultOutcome::AlreadyPresent { frame: rx_frame }
+        );
+
+        mm.mmap_anon(base + 3 * P, P, Perms::RW).unwrap();
+        mm.fault(base + 3 * P, Access::Read, &mut pool).unwrap();
+        assert_eq!(
+            mm.fault(base + 3 * P, Access::Execute, &mut pool),
+            Err(UserMmError::ProtectionFault)
+        );
+        assert_eq!(
+            mm.fault(base + 4 * P, Access::Read, &mut pool),
+            Err(UserMmError::NotMapped)
+        );
+        assert_eq!(
+            mm.fault(USER_WINDOW_END, Access::Read, &mut pool),
+            Err(UserMmError::OutOfWindow)
+        );
+    }
+
+    #[test]
+    fn cow_fault_oom_leaves_mapping_intact() {
+        let mut mm = new_mm();
+        let mut pool = FramePool::new();
+        let base = USER_WINDOW_START;
+
+        mm.mmap_anon(base, P, Perms::RW).unwrap();
+        mm.fault(base, Access::Write, &mut pool).unwrap();
+        let shared = present_frame(&mm, base);
+        let mut child = mm.fork(&mut pool).unwrap();
+
+        let spare = fill_pool(&mut pool);
+        assert_eq!(pool.allocated_frames(), pool.capacity());
+        assert_eq!(
+            child.fault(base, Access::Write, &mut pool),
+            Err(UserMmError::OutOfMemory)
+        );
+        assert_eq!(
+            child.query(base).unwrap(),
+            PageStatus::Present {
+                frame: shared,
+                perms: Perms::RO,
+                cow: true,
+                kind: RegionKind::Mmap,
+            }
+        );
+        assert_eq!(pool.refcount(shared), Ok(2));
+        assert_eq!(pool.allocated_frames(), pool.capacity());
+
+        pool.free(spare).unwrap();
+        let copied = match child.fault(base, Access::Write, &mut pool).unwrap() {
+            FaultOutcome::CowCopied { new_frame, .. } => new_frame,
+            other => panic!("expected COW copy, got {other:?}"),
+        };
+        assert_eq!(pool.refcount(shared), Ok(1));
+        assert_eq!(pool.refcount(copied), Ok(1));
+        assert_eq!(present_frame(&child, base), copied);
+    }
+
+    #[test]
+    fn demand_zero_oom_leaves_reservation_intact() {
+        let mut mm = new_mm();
+        let mut pool = FramePool::new();
+        let base = USER_WINDOW_START;
+
+        mm.mmap_anon(base, P, Perms::RW).unwrap();
+        let spare = fill_pool(&mut pool);
+        assert_eq!(
+            mm.fault(base, Access::Read, &mut pool),
+            Err(UserMmError::OutOfMemory)
+        );
+        assert_eq!(
+            mm.query(base).unwrap(),
+            PageStatus::Reserved {
+                perms: Perms::RW,
+                kind: RegionKind::Mmap,
+            }
+        );
+        assert_eq!(pool.allocated_frames(), pool.capacity());
+
+        pool.free(spare).unwrap();
+        let frame = match mm.fault(base, Access::Read, &mut pool).unwrap() {
+            FaultOutcome::DemandZero { frame } => frame,
+            other => panic!("expected demand-zero fault, got {other:?}"),
+        };
+        assert_eq!(pool.is_zeroed(frame), Ok(true));
+        assert_eq!(
+            mm.query(base).unwrap(),
+            PageStatus::Present {
+                frame,
+                perms: Perms::RW,
+                cow: false,
+                kind: RegionKind::Mmap,
+            }
+        );
+    }
+
+    #[test]
+    fn fork_failure_rolls_back_parent_and_releases_retained_frames() {
+        let mut mm = new_mm();
+        let mut pool = FramePool::new();
+        let base = USER_WINDOW_START;
+
+        mm.mmap_anon(base, 2 * P, Perms::RW).unwrap();
+        mm.fault(base, Access::Write, &mut pool).unwrap();
+        mm.fault(base + P, Access::Write, &mut pool).unwrap();
+        let f0 = present_frame(&mm, base);
+        let f1 = present_frame(&mm, base + P);
+        assert_ne!(f0, f1);
+        for _ in 1..u16::MAX {
+            pool.retain(f1).unwrap();
+        }
+        assert_eq!(pool.refcount(f1), Ok(u16::MAX));
+
+        assert_eq!(err(mm.fork(&mut pool)), UserMmError::RefcountOverflow);
+        assert_eq!(pool.refcount(f0), Ok(1));
+        assert_eq!(pool.refcount(f1), Ok(u16::MAX));
+        assert_eq!(
+            mm.query(base).unwrap(),
+            PageStatus::Present {
+                frame: f0,
+                perms: Perms::RW,
+                cow: false,
+                kind: RegionKind::Mmap,
+            }
+        );
+        assert_eq!(
+            mm.query(base + P).unwrap(),
+            PageStatus::Present {
+                frame: f1,
+                perms: Perms::RW,
+                cow: false,
+                kind: RegionKind::Mmap,
+            }
+        );
+    }
+
+    #[test]
+    fn user_range_and_buffer_validation() {
+        assert!(UserMm::validate_user_range(USER_WINDOW_START, 1).is_ok());
+        assert!(UserMm::validate_user_range(USER_WINDOW_START + 1, 17).is_ok());
+        assert!(UserMm::validate_user_range(USER_WINDOW_END - 1, 1).is_ok());
+        assert_eq!(
+            err(UserMm::validate_user_range(USER_WINDOW_START, 0)),
+            UserMmError::EmptyRange
+        );
+        assert_eq!(
+            err(UserMm::validate_user_range(USER_WINDOW_START - P, 1)),
+            UserMmError::OutOfWindow
+        );
+        assert_eq!(
+            err(UserMm::validate_user_range(USER_WINDOW_END, 1)),
+            UserMmError::OutOfWindow
+        );
+        assert_eq!(
+            err(UserMm::validate_user_range(USER_WINDOW_END - 1, 2)),
+            UserMmError::OutOfWindow
+        );
+        assert_eq!(
+            err(UserMm::validate_user_range(
+                USER_WINDOW_START,
+                USER_WINDOW_SIZE + 1
+            )),
+            UserMmError::TooLarge
+        );
+        assert_eq!(
+            err(UserMm::validate_user_range(USER_WINDOW_START, u64::MAX)),
+            UserMmError::Overflow
+        );
+        assert!(UserMm::is_user_address(USER_WINDOW_START));
+        assert!(UserMm::is_user_address(USER_WINDOW_END - 1));
+        assert!(!UserMm::is_user_address(USER_WINDOW_START - 1));
+        assert!(!UserMm::is_user_address(USER_WINDOW_END));
+
+        let mut mm = new_mm();
+        let mut pool = FramePool::new();
+        let base = USER_WINDOW_START;
+        mm.mmap_anon(base, 2 * P, Perms::RW).unwrap();
+
+        assert!(mm.validate_user_buffer(base, P, Access::Read).is_ok());
+        assert!(
+            mm.validate_user_buffer(base + P - 8, 16, Access::Write)
+                .is_ok()
+        );
+        assert!(mm.validate_user_buffer(base, 2 * P, Access::Read).is_ok());
+        assert_eq!(
+            err(mm.validate_user_buffer(base, 0, Access::Read)),
+            UserMmError::EmptyRange
+        );
+        assert_eq!(
+            err(mm.validate_user_buffer(USER_WINDOW_END, 1, Access::Read)),
+            UserMmError::OutOfWindow
+        );
+        assert_eq!(
+            err(mm.validate_user_buffer(base + 2 * P, 1, Access::Read)),
+            UserMmError::NotMapped
+        );
+        assert_eq!(
+            err(mm.validate_user_buffer(base + 2 * P - 4, 8, Access::Read)),
+            UserMmError::NotMapped
+        );
+
+        mm.mmap_anon(base + 2 * P, P, Perms::RO).unwrap();
+        assert!(
+            mm.validate_user_buffer(base + 2 * P, P, Access::Read)
+                .is_ok()
+        );
+        assert_eq!(
+            err(mm.validate_user_buffer(base + 2 * P, P, Access::Write)),
+            UserMmError::ProtectionFault
+        );
+
+        mm.mmap_anon(base + 3 * P, P, Perms::RW).unwrap();
+        mm.fault(base + 3 * P, Access::Write, &mut pool).unwrap();
+        let child = mm.fork(&mut pool).unwrap();
+        assert!(
+            child
+                .validate_user_buffer(base + 3 * P, P, Access::Write)
+                .is_ok()
+        );
+        assert!(
+            mm.validate_user_buffer(base + 3 * P, P, Access::Write)
+                .is_ok()
+        );
+        assert_eq!(
+            err(mm.validate_user_buffer(base + 4 * P, 1, Access::Read)),
+            UserMmError::NotMapped
+        );
+    }
+
+    #[test]
+    fn page_status_helpers_and_query() {
+        let mut mm = new_mm();
+        let mut pool = FramePool::new();
+        let base = USER_WINDOW_START;
+
+        assert_eq!(mm.query(base).unwrap(), PageStatus::Unmapped);
+        assert_eq!(
+            err(mm.query(USER_WINDOW_START - P)),
+            UserMmError::OutOfWindow
+        );
+        assert_eq!(err(mm.query(USER_WINDOW_END)), UserMmError::OutOfWindow);
+        let unmapped = mm.query(base).unwrap();
+        assert!(!unmapped.is_mapped());
+        assert!(!unmapped.is_present());
+        for access in [Access::Read, Access::Write, Access::Execute] {
+            assert!(!unmapped.allows_access(access));
+        }
+
+        mm.mmap_anon(base, P, Perms::RO).unwrap();
+        let reserved = mm.query(base + 7).unwrap();
+        assert_eq!(
+            reserved,
+            PageStatus::Reserved {
+                perms: Perms::RO,
+                kind: RegionKind::Mmap,
+            }
+        );
+        assert!(reserved.is_mapped());
+        assert!(!reserved.is_present());
+        assert!(reserved.allows_access(Access::Read));
+        assert!(!reserved.allows_access(Access::Write));
+        assert!(!reserved.allows_access(Access::Execute));
+
+        mm.fault(base, Access::Read, &mut pool).unwrap();
+        let present = mm.query(base).unwrap();
+        assert!(present.is_mapped());
+        assert!(present.is_present());
+        assert!(present.allows_access(Access::Read));
+        assert!(!present.allows_access(Access::Write));
+        assert!(!present.allows_access(Access::Execute));
+    }
+}

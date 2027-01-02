@@ -1,0 +1,13 @@
+[package]
+name = "alphex-foreign-exec"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+alphex-abi = { path = "../alphex-abi" }
+alphex-compat = { path = "../alphex-compat" }
+alphex-linux-abi = { path = "../alphex-linux-abi" }

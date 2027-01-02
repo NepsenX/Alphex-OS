@@ -308,7 +308,7 @@ authorizes `(pid, syscall_number)` against the parsed boot policy:
 | `yield` (8) | sets saved `rax = 0`, logs `ALPHEX_SYSCALL_RETURN ... ret=0`, saves the caller's 20-qword frame, round-robins to the next `Ready` process (updates `TSS.rsp0` and CR3), logs `SCHED_SWITCH ... reason=yield` + `CR3_SWITCH`, and resumes it; if no peer is ready it returns 0 to the caller |
 | `wait` (9) | `timeout_ms == 0` -> `ENOENT`; missing, zero, self, or already `Reaped` target -> `ENOENT`; target `Running`/`Waiting` -> `EAGAIN`; target `Exited` -> close fds, reclaim frames, mark `Reaped`, clear CR3, log `WAIT_OK waiter=<pid> child=<pid> status=<code>`, return status. Target `Ready`: save caller frame with `rax=0`, mark caller `Waiting`, switch to child (`reason=wait`, updates stack/CR3) with return line deferred; when the child exits the waiter is resumed with the status and its deferred `SYSCALL_RETURN` is emitted. Once blocked, no timeout expiry is enforced; one waiter/child is tracked |
 | `ipc_send`, `ipc_recv`, `cap_grant`, `cap_revoke`, `cap_query`, `mmap`, `munmap` | decode and user-memory validation run, then the boot policy denies them (-1 `PermissionDenied`) because none is in the PID 1..3 allow lists. No kernel backends exist; if policy were changed to allow them, dispatch would still return `ENOSYS` |
-| `clock` (17) | `Monotonic`/`Boottime` return PIT-tick-derived (100 Hz) `(seconds, nanoseconds)` in the 16-byte user record; `Realtime` returns `ENOSYS` |
+| `clock` (17) | `Monotonic`/`Boottime` return PIT-tick-derived (100 Hz) `(seconds, nanoseconds)` in the 16-byte user record; `Realtime` reads the CMOS RTC (bounded update-in-progress wait, retry if SET/UIP observed), decodes it with the safe `no_std` `alphex-rtc` model (BCD/binary, 12/24h, optional century register with 2000-based fallback, calendar validation), writes UTC Unix seconds + 0 nanoseconds in the 16-byte record, and returns 0 (or `EIO` if no valid snapshot/date-time can be decoded) |
 | `debug_log` (18) | copies validated user bytes, logs `ALPHEX_USER_LOG <bytes>` (newline added if absent), returns 0 |
 
 ### 8.3 Per-process kernel stacks, waits, frame reclamation, and preemption
@@ -361,9 +361,11 @@ Not implemented: the `syscall`/`sysret` instruction path, general always-on
 preemptive scheduling of arbitrary tasks or priorities (preemption is armed
 only by the built-in PID 2 `munmap` denial and round-robins PID 2/PID 3),
 demand paging/COW/`brk`/`mmap`, user page-fault handling, IPC/capability/mmap
-backends, persistent multi-process filesystem, realtime clock, process
+backends, persistent multi-process filesystem, process
 creation beyond the two embedded ELFs, timeout expiry for blocked `wait`, SMP
 safety, Linux/Windows/Android/macOS binary execution, and formal kernel
-security audit. PID 1 still runs on the coarse boot 2 MiB writable user page
+security audit. The RTC path has no NMI/RTC interrupts, timezone/NTP handling,
+or cross-core locking; PID 1's built-in trace still calls only `Monotonic`
+(the CMOS read/decode path is exercised once at boot, fail-closed). PID 1 still runs on the coarse boot 2 MiB writable user page
 with the initial `SYSCALL_STACK` before per-process W^X tables and stacks
 activate for PID 2/PID 3.

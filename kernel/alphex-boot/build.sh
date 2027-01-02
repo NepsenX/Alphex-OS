@@ -80,6 +80,15 @@ mkdir -p "$OUT"
   -o "$OUT/libalphex_ramfs.rlib" \
   "$ROOT/../../crates/alphex-ramfs/src/lib.rs"
 
+# Build the safe CMOS RTC decoder (no_std) for the realtime clock syscall.
+"$RUSTC" \
+  --edition=2024 \
+  --crate-type rlib \
+  --crate-name alphex_rtc \
+  -D warnings \
+  -o "$OUT/libalphex_rtc.rlib" \
+  "$ROOT/../../crates/alphex-rtc/src/lib.rs"
+
 "$RUSTC" \
   --edition=2024 \
   -O \
@@ -98,6 +107,7 @@ mkdir -p "$OUT"
   --extern alphex_kernel="$OUT/libalphex_kernel.rlib" \
   --extern alphex_kernel_core="$OUT/libalphex_kernel_core.rlib" \
   --extern alphex_ramfs="$OUT/libalphex_ramfs.rlib" \
+  --extern alphex_rtc="$OUT/libalphex_rtc.rlib" \
   -o "$OUT/alphex-kernel.elf" \
   "$ROOT/src/main.rs"
 

@@ -1431,3 +1431,643 @@ fn m8_state_labels_error_codes_and_policy_mapping() {
         "frame-allocation-exceeded"
     );
 }
+
+fn start_pair(rt: &mut SystemRuntime) {
+    register(rt, "worker").expect("register worker");
+    register(rt, "peer").expect("register peer");
+    rt.start_service("controller", "worker").expect("start worker");
+    rt.start_service("controller", "peer").expect("start peer");
+}
+
+#[test]
+fn ipc_endpoint_validates_and_displays_bounded_names() {
+    let worker = IpcEndpoint::new("worker-1").expect("valid endpoint");
+    assert_eq!(worker.as_str(), "worker-1");
+    assert_eq!(worker.to_string(), "worker-1");
+    assert_eq!(worker.clone(), IpcEndpoint::new("worker-1").unwrap());
+
+    let long = "a".repeat(65);
+    for bad in ["", "bad name", "-leading", ".dot", "slash/name", &long] {
+        let err = IpcEndpoint::new(bad).expect_err("invalid endpoint");
+        assert!(matches!(err, SystemError::InvalidIpcEndpoint(_)), "bad={bad:?} err={err:?}");
+        assert_eq!(err.code(), "invalid-ipc-endpoint");
+        // Invalid endpoint errors are bounded even for long input.
+        assert!(err.to_string().len() < 256);
+    }
+}
+
+#[test]
+fn capability_query_is_policy_gated_audited_and_bounded() {
+    let mut rt = runtime();
+    register(&mut rt, "worker").expect("register worker");
+
+    // Unauthorized actor learns nothing about target existence.
+    let denied_known = rt
+        .query_capabilities("peer", "worker")
+        .expect_err("peer lacks manage-services");
+    let denied_unknown = rt
+        .query_capabilities("peer", "ghost")
+        .expect_err("peer lacks manage-services");
+    assert!(matches!(
+        &denied_known,
+        SystemError::PolicyDenied {
+            operation: Operation::CapabilityQuery,
+            ..
+        }
+    ));
+    assert_eq!(denied_known, denied_unknown);
+    let record = rt.last_audit().expect("audit");
+    assert_eq!(record.action, "capability.query");
+    assert_eq!(record.target, "ghost");
+    assert_eq!(record.outcome, AuditOutcome::Denied);
+    assert_eq!(record.code, "policy-denied");
+
+    // Authorized query reports unknown targets explicitly.
+    let err = rt
+        .query_capabilities("controller", "ghost")
+        .expect_err("unknown target");
+    assert_eq!(err, SystemError::UnknownService("ghost".to_string()));
+    assert_eq!(rt.last_audit().unwrap().outcome, AuditOutcome::Failed);
+    assert_eq!(rt.last_audit().unwrap().action, "capability.query");
+
+    let empty = rt
+        .query_capabilities("controller", "worker")
+        .expect("query empty");
+    assert_eq!(empty.service, "worker");
+    assert!(!empty.is_granted(Capability::ReadStorage));
+    assert!(!empty.is_pending(Capability::ReadStorage));
+    assert!(empty.granted_names().is_empty());
+    assert!(empty.pending_names().is_empty());
+    assert_eq!(rt.last_audit().unwrap().outcome, AuditOutcome::Allowed);
+    assert_eq!(rt.last_audit().unwrap().code, "ok");
+
+    // Request all capabilities (duplicates collapse) and verify the report
+    // remains bounded to the fixed capability enum.
+    for capability in all_capabilities() {
+        rt.request_capability("worker", capability).expect("request");
+        rt.request_capability("worker", capability).expect("dup request");
+    }
+    let pending = rt
+        .query_capabilities("controller", "worker")
+        .expect("query pending");
+    assert_eq!(pending.pending_names().len(), MAX_CAPABILITY_QUERY_ENTRIES);
+    assert!(pending.granted_names().is_empty());
+    assert!(pending.pending_names().contains(&"write-storage"));
+
+    rt.grant_capability("controller", "worker", Capability::ReadStorage)
+        .expect("grant read-storage");
+    let partial = rt
+        .query_capabilities("controller", "worker")
+        .expect("query partial");
+    assert!(partial.is_granted(Capability::ReadStorage));
+    assert!(!partial.is_pending(Capability::ReadStorage));
+    assert_eq!(partial.granted_names(), vec!["read-storage"]);
+    assert_eq!(
+        partial.pending_names().len(),
+        MAX_CAPABILITY_QUERY_ENTRIES - 1
+    );
+    assert_eq!(Operation::CapabilityQuery.as_str(), "capability-query");
+    assert_eq!(
+        policy::operation_action(Operation::CapabilityQuery),
+        Some(ActionKind::ManageServices)
+    );
+}
+
+#[test]
+fn capability_grant_denies_privilege_escalation_and_keeps_pending() {
+    let mut p = policy();
+    p.allow_action("worker", ActionKind::ManageServices)
+        .allow_action("peer", ActionKind::SpawnTask);
+    let mut rt = SystemRuntime::with_policy(p);
+    register(&mut rt, "worker").expect("register worker");
+    register(&mut rt, "peer").expect("register peer");
+    rt.request_capability("peer", Capability::WriteStorage)
+        .expect("peer request");
+
+    // Registered service worker lacks write-storage, so it cannot grant it.
+    let err = rt
+        .grant_capability("worker", "peer", Capability::WriteStorage)
+        .expect_err("escalation denied");
+    assert_eq!(
+        err,
+        SystemError::PrivilegeEscalation {
+            actor: "worker".to_string(),
+            service: "peer".to_string(),
+            capability: Capability::WriteStorage,
+        }
+    );
+    assert_eq!(err.code(), "privilege-escalation");
+    let record = rt.last_audit().expect("audit");
+    assert_eq!(record.action, "capability.grant");
+    assert_eq!(record.target, "write-storage");
+    assert_eq!(record.outcome, AuditOutcome::Denied);
+    assert_eq!(record.code, "privilege-escalation");
+    // Denial did not consume the pending request.
+    let summary = rt
+        .query_capabilities("controller", "peer")
+        .expect("query peer");
+    assert!(summary.is_pending(Capability::WriteStorage));
+    assert!(!summary.is_granted(Capability::WriteStorage));
+
+    // A service also cannot self-grant a right it does not hold.
+    rt.request_capability("worker", Capability::Network)
+        .expect("worker request network");
+    let err = rt
+        .grant_capability("worker", "worker", Capability::Network)
+        .expect_err("self escalation denied");
+    assert!(matches!(err, SystemError::PrivilegeEscalation { .. }));
+    assert!(rt
+        .query_capabilities("controller", "worker")
+        .unwrap()
+        .is_pending(Capability::Network));
+
+    // Once worker holds write-storage, it may grant it to peer.
+    rt.request_capability("worker", Capability::WriteStorage)
+        .expect("worker request");
+    rt.grant_capability("controller", "worker", Capability::WriteStorage)
+        .expect("controller grant worker");
+    rt.grant_capability("worker", "peer", Capability::WriteStorage)
+        .expect("worker grant peer");
+    assert_eq!(
+        rt.last_audit().unwrap().action,
+        "capability.grant"
+    );
+    assert_eq!(rt.last_audit().unwrap().outcome, AuditOutcome::Allowed);
+    let peer = rt.query_capabilities("controller", "peer").unwrap();
+    assert!(peer.is_granted(Capability::WriteStorage));
+    assert!(!peer.is_pending(Capability::WriteStorage));
+}
+
+#[test]
+fn capability_revoke_invalidates_granted_and_pending_rights() {
+    let mut rt = runtime();
+    register(&mut rt, "worker").expect("register worker");
+    rt.request_capability("worker", Capability::WriteStorage)
+        .expect("request write-storage");
+    rt.grant_capability("controller", "worker", Capability::WriteStorage)
+        .expect("grant write-storage");
+    rt.request_capability("worker", Capability::ReadStorage)
+        .expect("request read-storage");
+    assert!(rt
+        .capability_set("worker")
+        .unwrap()
+        .contains(Capability::WriteStorage));
+
+    rt.revoke_capability("controller", "worker", Capability::WriteStorage)
+        .expect("revoke granted");
+    let record = rt.last_audit().expect("audit");
+    assert_eq!(record.action, "capability.revoke");
+    assert_eq!(record.target, "write-storage");
+    let summary = rt.query_capabilities("controller", "worker").unwrap();
+    assert!(!summary.is_granted(Capability::WriteStorage));
+    assert!(summary.is_pending(Capability::ReadStorage));
+    assert!(!rt
+        .capability_set("worker")
+        .unwrap()
+        .contains(Capability::WriteStorage));
+
+    // Revoking a pending-only capability cancels the request.
+    rt.revoke_capability("controller", "worker", Capability::ReadStorage)
+        .expect("revoke pending");
+    let summary = rt.query_capabilities("controller", "worker").unwrap();
+    assert!(!summary.is_pending(Capability::ReadStorage));
+    // Idempotent revoke remains an allowed audited operation.
+    rt.revoke_capability("controller", "worker", Capability::ReadStorage)
+        .expect("idempotent revoke");
+    assert_eq!(rt.last_audit().unwrap().outcome, AuditOutcome::Allowed);
+
+    // The pending request was cancelled, so granting without re-request fails.
+    let err = rt
+        .grant_capability("controller", "worker", Capability::ReadStorage)
+        .expect_err("request consumed by revoke");
+    assert!(matches!(
+        err,
+        SystemError::CapabilityNotRequested { .. }
+    ));
+    rt.request_capability("worker", Capability::ReadStorage)
+        .expect("re-request");
+    rt.grant_capability("controller", "worker", Capability::ReadStorage)
+        .expect("re-grant");
+
+    // Unauthorized revoke and unknown target.
+    let err = rt
+        .revoke_capability("peer", "worker", Capability::ReadStorage)
+        .expect_err("peer denied");
+    assert!(matches!(
+        err,
+        SystemError::PolicyDenied {
+            operation: Operation::CapabilityRevoke,
+            ..
+        }
+    ));
+    let err = rt
+        .revoke_capability("controller", "ghost", Capability::ReadStorage)
+        .expect_err("unknown service");
+    assert_eq!(err, SystemError::UnknownService("ghost".to_string()));
+}
+
+#[test]
+fn ipc_typed_endpoints_require_running_services_and_audit() {
+    let mut rt = runtime();
+    register(&mut rt, "worker").expect("register worker");
+    register(&mut rt, "peer").expect("register peer");
+    let worker = IpcEndpoint::new("worker").unwrap();
+    let peer = IpcEndpoint::new("peer").unwrap();
+
+    // Registered but stopped sender fails explicitly.
+    let err = rt
+        .ipc_try_send(&worker, &peer, b"hi")
+        .expect_err("stopped sender");
+    assert_eq!(err, SystemError::ServiceNotRunning("worker".to_string()));
+    let record = rt.last_audit().expect("audit");
+    assert_eq!(record.action, "ipc.send");
+    assert_eq!(record.target, "peer");
+    assert_eq!(record.outcome, AuditOutcome::Failed);
+    assert_eq!(record.code, "service-not-running");
+
+    rt.start_service("controller", "worker").expect("start worker");
+    // Running sender, stopped recipient.
+    let err = rt
+        .ipc_try_send(&worker, &peer, b"hi")
+        .expect_err("stopped recipient");
+    assert_eq!(err, SystemError::ServiceNotRunning("peer".to_string()));
+
+    rt.start_service("controller", "peer").expect("start peer");
+    let receipt = rt
+        .ipc_try_send(&worker, &peer, b"hello")
+        .expect("typed send");
+    assert_eq!(
+        receipt,
+        IpcSendReceipt {
+            from: "worker".to_string(),
+            to: "peer".to_string(),
+            bytes: 5,
+            queued: 1,
+        }
+    );
+    let record = rt.last_audit().unwrap();
+    assert_eq!(record.action, "ipc.send");
+    assert_eq!(record.outcome, AuditOutcome::Allowed);
+    assert_eq!(record.code, "ok");
+
+    assert_eq!(rt.ipc_poll_depth(&peer).expect("poll depth"), 1);
+    assert_eq!(rt.last_audit().unwrap().action, "ipc.poll");
+    let message = rt
+        .ipc_try_recv(&peer)
+        .expect("try recv")
+        .expect("one message");
+    assert_eq!(message.from, "worker");
+    assert_eq!(message.to, "peer");
+    assert_eq!(message.payload, b"hello");
+    assert_eq!(rt.last_audit().unwrap().action, "ipc.try-recv");
+    assert_eq!(rt.last_audit().unwrap().outcome, AuditOutcome::Allowed);
+    // Explicit poll semantics: empty inbox is Ok(None), not an error.
+    assert_eq!(rt.ipc_try_recv(&peer).expect("empty poll"), None);
+    assert_eq!(rt.ipc_poll_depth(&peer).expect("poll empty"), 0);
+
+    // Stopped recipient with a queued message still rejects receive.
+    rt.ipc_try_send(&worker, &peer, b"queued").expect("send");
+    rt.stop_service("controller", "peer").expect("stop peer");
+    let err = rt.ipc_try_recv(&peer).expect_err("stopped receiver");
+    assert_eq!(err, SystemError::ServiceNotRunning("peer".to_string()));
+    assert_eq!(rt.ipc_poll_depth(&peer), Err(SystemError::ServiceNotRunning("peer".to_string())));
+    rt.start_service("controller", "peer").expect("restart peer");
+    assert_eq!(
+        rt.ipc_try_recv(&peer)
+            .expect("receive after restart")
+            .expect("retained message")
+            .payload,
+        b"queued"
+    );
+}
+
+#[test]
+fn ipc_typed_endpoints_unknown_services_and_no_existence_oracle() {
+    let mut rt = runtime();
+    start_pair(&mut rt);
+    register(&mut rt, "other").expect("register other");
+    let worker = IpcEndpoint::new("worker").unwrap();
+    let peer = IpcEndpoint::new("peer").unwrap();
+    let ghost = IpcEndpoint::new("ghost").unwrap();
+    let other = IpcEndpoint::new("other").unwrap();
+
+    // Unallowlisted actor sees the same PolicyDenied for a real and a
+    // non-existent recipient, so it cannot probe target existence.
+    let denied_real = rt
+        .ipc_try_send(&other, &peer, b"x")
+        .expect_err("not allowlisted");
+    let denied_ghost = rt
+        .ipc_try_send(&other, &ghost, b"x")
+        .expect_err("not allowlisted");
+    assert_eq!(denied_real, denied_ghost);
+    assert!(matches!(
+        denied_real,
+        SystemError::PolicyDenied {
+            operation: Operation::IpcSend,
+            ..
+        }
+    ));
+    // Once allowlisted, the stopped/unregistered sender error is still
+    // reported before the recipient target is inspected.
+    rt.allow_operation("other", Operation::IpcSend);
+    let err = rt
+        .ipc_try_send(&other, &ghost, b"x")
+        .expect_err("stopped sender checked before target");
+    assert_eq!(err, SystemError::ServiceNotRunning("other".to_string()));
+
+    // Running allowlisted sender gets explicit unknown/stopped errors.
+    let err = rt
+        .ipc_try_send(&worker, &ghost, b"x")
+        .expect_err("unknown recipient");
+    assert_eq!(err, SystemError::UnknownService("ghost".to_string()));
+    assert_eq!(rt.last_audit().unwrap().action, "ipc.send");
+    assert_eq!(rt.last_audit().unwrap().target, "ghost");
+    assert_eq!(rt.last_audit().unwrap().outcome, AuditOutcome::Failed);
+
+    // Unallowlisted sender cannot probe unknown sender/receiver either.
+    let err = rt
+        .ipc_try_recv(&ghost)
+        .expect_err("no receive allowlist");
+    assert!(matches!(
+        err,
+        SystemError::PolicyDenied {
+            operation: Operation::IpcReceive,
+            ..
+        }
+    ));
+    rt.allow_operation("ghost", Operation::IpcReceive);
+    let err = rt.ipc_try_recv(&ghost).expect_err("unknown receiver");
+    assert_eq!(err, SystemError::UnknownService("ghost".to_string()));
+    let err = rt.ipc_poll_depth(&ghost).expect_err("unknown poll");
+    assert_eq!(err, SystemError::UnknownService("ghost".to_string()));
+    assert_eq!(rt.last_audit().unwrap().action, "ipc.poll");
+}
+
+#[test]
+fn ipc_typed_send_enforces_payload_and_queue_limits() {
+    let mut rt = runtime();
+    start_pair(&mut rt);
+    let worker = IpcEndpoint::new("worker").unwrap();
+    let peer = IpcEndpoint::new("peer").unwrap();
+
+    let too_big = vec![0u8; MAX_IPC_PAYLOAD_BYTES + 1];
+    let err = rt
+        .ipc_try_send(&worker, &peer, &too_big)
+        .expect_err("payload cap");
+    assert_eq!(
+        err,
+        SystemError::IpcPayloadTooLarge {
+            bytes: MAX_IPC_PAYLOAD_BYTES + 1,
+            limit: MAX_IPC_PAYLOAD_BYTES,
+        }
+    );
+    assert_eq!(rt.ipc_pending("peer").unwrap(), 0);
+    assert_eq!(rt.last_audit().unwrap().outcome, AuditOutcome::Denied);
+    assert_eq!(rt.last_audit().unwrap().code, "ipc-payload-too-large");
+
+    let exact = vec![7u8; MAX_IPC_PAYLOAD_BYTES];
+    let receipt = rt
+        .ipc_try_send(&worker, &peer, &exact)
+        .expect("exact payload accepted");
+    assert_eq!(receipt.bytes, MAX_IPC_PAYLOAD_BYTES);
+    assert_eq!(receipt.queued, 1);
+    assert_eq!(
+        rt.ipc_try_recv(&peer).unwrap().unwrap().payload.len(),
+        MAX_IPC_PAYLOAD_BYTES
+    );
+
+    for index in 0..MAX_IPC_QUEUE {
+        let receipt = rt
+            .ipc_try_send(&worker, &peer, &[index as u8])
+            .expect("queue slot");
+        assert_eq!(receipt.queued, index + 1);
+    }
+    assert_eq!(rt.ipc_poll_depth(&peer).unwrap(), MAX_IPC_QUEUE);
+    let err = rt
+        .ipc_try_send(&worker, &peer, b"overflow")
+        .expect_err("queue full");
+    assert_eq!(
+        err,
+        SystemError::IpcQueueFull {
+            service: "peer".to_string(),
+        }
+    );
+    let record = rt.last_audit().unwrap();
+    assert_eq!(record.action, "ipc.send");
+    assert_eq!(record.outcome, AuditOutcome::Denied);
+    assert_eq!(record.code, "ipc-queue-full");
+    assert_eq!(rt.ipc_pending("peer").unwrap(), MAX_IPC_QUEUE);
+
+    for index in 0..MAX_IPC_QUEUE {
+        let message = rt
+            .ipc_try_recv(&peer)
+            .expect("try recv")
+            .expect("queued message");
+        assert_eq!(message.payload, vec![index as u8]);
+    }
+    assert_eq!(rt.ipc_try_recv(&peer).unwrap(), None);
+    assert_eq!(rt.ipc_poll_depth(&peer).unwrap(), 0);
+}
+
+#[test]
+fn ipc_typed_endpoints_require_sender_and_receiver_allowlist() {
+    let mut rt = runtime();
+    start_pair(&mut rt);
+    let worker = IpcEndpoint::new("worker").unwrap();
+    let peer = IpcEndpoint::new("peer").unwrap();
+
+    // worker has IpcSend only, peer has IpcReceive only by default.
+    let err = rt
+        .ipc_try_recv(&worker)
+        .expect_err("worker has no receive allowlist");
+    assert!(matches!(
+        err,
+        SystemError::PolicyDenied {
+            operation: Operation::IpcReceive,
+            ..
+        }
+    ));
+    let err = rt
+        .ipc_try_send(&peer, &worker, b"x")
+        .expect_err("peer has no send allowlist");
+    assert!(matches!(
+        err,
+        SystemError::PolicyDenied {
+            operation: Operation::IpcSend,
+            ..
+        }
+    ));
+    assert_eq!(rt.ipc_pending("worker").unwrap(), 0);
+    let audit = rt.audit_entries();
+    assert!(audit.iter().any(|record| {
+        record.action == "ipc.try-recv" && record.outcome == AuditOutcome::Denied
+    }));
+    assert!(audit.iter().any(|record| {
+        record.action == "ipc.send"
+            && record.target == "worker"
+            && record.outcome == AuditOutcome::Denied
+    }));
+
+    // Explicit allowlisting enables the reverse direction.
+    rt.allow_operation("peer", Operation::IpcSend);
+    rt.allow_operation("worker", Operation::IpcReceive);
+    rt.ipc_try_send(&peer, &worker, b"reverse").expect("send");
+    let message = rt.ipc_try_recv(&worker).unwrap().unwrap();
+    assert_eq!(message.from, "peer");
+    assert_eq!(message.payload, b"reverse");
+}
+
+#[test]
+fn capability_management_authorizes_before_target_lookup() {
+    let mut rt = runtime();
+    register(&mut rt, "worker").expect("register worker");
+    rt.request_capability("worker", Capability::ReadStorage)
+        .expect("request");
+
+    // peer has no manage-services action; known and unknown targets must
+    // produce identical policy denials with no state change.
+    for capability in all_capabilities() {
+        let known = rt
+            .grant_capability("peer", "worker", capability)
+            .expect_err("grant denied");
+        let unknown = rt
+            .grant_capability("peer", "ghost", capability)
+            .expect_err("grant denied");
+        assert_eq!(known, unknown);
+        assert!(matches!(
+            known,
+            SystemError::PolicyDenied {
+                operation: Operation::CapabilityGrant,
+                ..
+            }
+        ));
+        let known = rt
+            .revoke_capability("peer", "worker", capability)
+            .expect_err("revoke denied");
+        let unknown = rt
+            .revoke_capability("peer", "ghost", capability)
+            .expect_err("revoke denied");
+        assert_eq!(known, unknown);
+        assert!(matches!(
+            known,
+            SystemError::PolicyDenied {
+                operation: Operation::CapabilityRevoke,
+                ..
+            }
+        ));
+    }
+    let known = rt
+        .query_capabilities("peer", "worker")
+        .expect_err("query denied");
+    let unknown = rt
+        .query_capabilities("peer", "ghost")
+        .expect_err("query denied");
+    assert_eq!(known, unknown);
+    assert!(matches!(
+        known,
+        SystemError::PolicyDenied {
+            operation: Operation::CapabilityQuery,
+            ..
+        }
+    ));
+    // Pending request and grant state are untouched by denied operations.
+    let summary = rt.query_capabilities("controller", "worker").unwrap();
+    assert!(summary.is_pending(Capability::ReadStorage));
+    assert!(summary.granted_names().is_empty());
+    let actions: Vec<&str> = rt
+        .audit_entries()
+        .into_iter()
+        .map(|record| record.action)
+        .collect();
+    assert!(actions.contains(&"capability.grant"));
+    assert!(actions.contains(&"capability.revoke"));
+    assert!(actions.contains(&"capability.query"));
+    assert!(rt
+        .audit_entries()
+        .iter()
+        .filter(|record| {
+            matches!(
+                record.action,
+                "capability.grant" | "capability.revoke" | "capability.query"
+            ) && record.actor == "peer"
+        })
+        .all(|record| record.outcome == AuditOutcome::Denied
+            && record.code == "policy-denied"));
+}
+
+#[test]
+fn capability_query_bounds_long_target_labels_in_audit() {
+    let mut rt = runtime();
+    let long = "a".repeat(300);
+    let err = rt
+        .query_capabilities("controller", &long)
+        .expect_err("unknown service");
+    assert_eq!(err, SystemError::UnknownService(long.clone()));
+    let record = rt.last_audit().expect("audit");
+    assert_eq!(record.action, "capability.query");
+    assert_eq!(record.outcome, AuditOutcome::Failed);
+    assert_eq!(record.code, "unknown-service");
+    assert!(record.target.len() <= MAX_LABEL_BYTES + 3);
+    assert!(record.target.ends_with("..."));
+}
+
+#[test]
+fn ipc_per_recipient_queues_are_independent_and_fifo() {
+    let mut rt = runtime();
+    rt.allow_operation("peer", Operation::IpcSend);
+    rt.allow_operation("worker", Operation::IpcReceive);
+    start_pair(&mut rt);
+    let worker = IpcEndpoint::new("worker").unwrap();
+    let peer = IpcEndpoint::new("peer").unwrap();
+
+    rt.ipc_try_send(&worker, &peer, b"m1").expect("m1");
+    rt.ipc_try_send(&worker, &peer, b"m2").expect("m2");
+    rt.ipc_try_send(&peer, &worker, b"r1").expect("r1");
+    assert_eq!(rt.ipc_poll_depth(&peer).unwrap(), 2);
+    assert_eq!(rt.ipc_poll_depth(&worker).unwrap(), 1);
+
+    let first = rt.ipc_try_recv(&peer).unwrap().unwrap();
+    let second = rt.ipc_try_recv(&peer).unwrap().unwrap();
+    assert_eq!(first.payload, b"m1");
+    assert_eq!(second.payload, b"m2");
+    assert_eq!(rt.ipc_poll_depth(&peer).unwrap(), 0);
+    // Worker's queue is unaffected by peer draining its own queue.
+    assert_eq!(rt.ipc_poll_depth(&worker).unwrap(), 1);
+    let reply = rt.ipc_try_recv(&worker).unwrap().unwrap();
+    assert_eq!(reply.from, "peer");
+    assert_eq!(reply.payload, b"r1");
+    assert_eq!(rt.ipc_try_recv(&worker).unwrap(), None);
+}
+
+#[test]
+fn ipc_queue_full_on_one_recipient_does_not_block_other_endpoints() {
+    let mut rt = runtime();
+    rt.allow_operation("peer", Operation::IpcSend);
+    rt.allow_operation("worker", Operation::IpcReceive);
+    start_pair(&mut rt);
+    let worker = IpcEndpoint::new("worker").unwrap();
+    let peer = IpcEndpoint::new("peer").unwrap();
+
+    for index in 0..MAX_IPC_QUEUE {
+        rt.ipc_try_send(&worker, &peer, &[index as u8])
+            .expect("fill peer");
+    }
+    assert!(matches!(
+        rt.ipc_try_send(&worker, &peer, b"overflow"),
+        Err(SystemError::IpcQueueFull { .. })
+    ));
+    // Reverse direction has its own queue and remains available.
+    let receipt = rt
+        .ipc_try_send(&peer, &worker, b"still-works")
+        .expect("worker queue is independent");
+    assert_eq!(receipt.queued, 1);
+    assert_eq!(rt.ipc_poll_depth(&worker).unwrap(), 1);
+    assert_eq!(rt.ipc_poll_depth(&peer).unwrap(), MAX_IPC_QUEUE);
+    assert_eq!(
+        rt.ipc_try_recv(&worker).unwrap().unwrap().payload,
+        b"still-works"
+    );
+    // Peer queue was not modified by the failed overflow send.
+    assert_eq!(rt.ipc_try_recv(&peer).unwrap().unwrap().payload, vec![0]);
+    assert_eq!(rt.ipc_poll_depth(&peer).unwrap(), MAX_IPC_QUEUE - 1);
+}

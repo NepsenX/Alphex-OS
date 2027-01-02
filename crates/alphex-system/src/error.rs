@@ -32,6 +32,8 @@ pub enum Operation {
     CapabilityGrant,
     /// Revoking a capability from a service.
     CapabilityRevoke,
+    /// Querying the granted and pending capabilities of a service.
+    CapabilityQuery,
     /// Opening a network peer connection for a service.
     NetworkPeer,
     /// Spawning a process-table entry.
@@ -64,6 +66,7 @@ impl Operation {
             Self::CapabilityRequest => "capability-request",
             Self::CapabilityGrant => "capability-grant",
             Self::CapabilityRevoke => "capability-revoke",
+            Self::CapabilityQuery => "capability-query",
             Self::NetworkPeer => "network-peer",
             Self::ProcessSpawn => "process-spawn",
             Self::ProcessSchedule => "process-schedule",
@@ -128,6 +131,17 @@ pub enum SystemError {
         /// Capability that was not requested.
         capability: Capability,
     },
+    /// A registered service attempted to grant a capability it does not hold.
+    PrivilegeEscalation {
+        /// Service that attempted the grant.
+        actor: String,
+        /// Service that would have received the capability.
+        service: String,
+        /// Capability that the actor lacks.
+        capability: Capability,
+    },
+    /// An IPC endpoint identifier failed validation.
+    InvalidIpcEndpoint(String),
     /// The underlying VFS rejected the operation.
     Fs(FsError),
     /// The write would exceed the service's `storage_bytes` budget.
@@ -235,6 +249,8 @@ impl SystemError {
             },
             Self::CapabilityDenied { .. } => "capability-denied",
             Self::CapabilityNotRequested { .. } => "capability-not-requested",
+            Self::PrivilegeEscalation { .. } => "privilege-escalation",
+            Self::InvalidIpcEndpoint(_) => "invalid-ipc-endpoint",
             Self::Fs(FsError::NotFound) => "fs-not-found",
             Self::Fs(FsError::NotDirectory) => "fs-not-directory",
             Self::Fs(FsError::IsDirectory) => "fs-is-directory",
@@ -297,6 +313,16 @@ impl fmt::Display for SystemError {
                 "service '{service}' has not requested capability '{}'",
                 crate::policy::capability_name(*capability)
             ),
+            Self::PrivilegeEscalation {
+                actor,
+                service,
+                capability,
+            } => write!(
+                f,
+                "service '{actor}' lacks capability '{}' and cannot grant it to '{service}'",
+                crate::policy::capability_name(*capability)
+            ),
+            Self::InvalidIpcEndpoint(label) => write!(f, "invalid IPC endpoint: '{label}'"),
             Self::Fs(err) => write!(f, "filesystem error: {err}"),
             Self::QuotaExceeded {
                 service,

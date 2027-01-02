@@ -37,6 +37,10 @@ members = [
   "crates/alphex-release",
   "crates/alphex-system",
   "crates/alphex-ramfs",
+  "crates/alphex-rtc",
+  "crates/alphex-persist-fs",
+  "crates/alphex-platform",
+  "crates/alphex-foreign-exec",
   "apps/alphex-browser-cli",
   "kernel/alphex-kernel",
 ]

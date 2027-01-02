@@ -77,9 +77,14 @@ Minimal `no_std`/`no_main` Multiboot1 x86_64 kernel image.
   overwriting RAX, so some paths (e.g. exit, yield, wait, timer preempt) can
   rewrite the live frame to resume another process with its exact saved
   registers. The ring-3 self-test (PID 1) checks `write` (fd 1/2 serial),
-  `getpid`, `clock` (Monotonic/Boottime from PIT ticks), `debug_log`, and the
+  `getpid`, `clock` (Monotonic/Boottime from PIT ticks; Realtime from the
+  CMOS RTC decoded by the safe `no_std` `alphex-rtc` crate, 14 host tests),
+  `debug_log`, and the
   `EFAULT`/`EINVAL`/`ENOSYS` error paths; any unexpected result exits with a
-  nonzero status (exit codes 101..107). `exit` logs
+  nonzero status (exit codes 101..107). At boot the kernel also reads and
+  decodes the CMOS RTC once (bounded UIP wait, retries, century fallback) and
+  halts with `ALPHEX_KERNEL_PANIC` if no valid date-time is produced; boot
+  success therefore exercised the CMOS read/decode path. `exit` logs
   `ALPHEX_PROCESS_EXIT pid=<n> code=<signed>` and `ALPHEX_USER_EXIT
   code=<signed>`.
 - M6 embedded static ELF loading (retained in M8): `build.sh` compiles
@@ -113,7 +118,7 @@ Minimal `no_std`/`no_main` Multiboot1 x86_64 kernel image.
     SSE spills (for example `movaps` while zeroing a stack buffer) do not
     `#GP`
   - after PID 1 exits 0, the kernel loads PID 2 and PID 3 (two distinct CR3s,
-    `0x12d000` and `0x143000` in the M8 image), logs
+    `0x12e000` and `0x144000` in the M8 image), logs
     `ALPHEX_KSTACK_LOAD` for both, `ALPHEX_WX_PAGING active=1`, and
     `ALPHEX_ELF_ENTER pid=2`, switches CR3, logs
     `ALPHEX_CR3_SWITCH pid=2 cr3=0x<hex>`, and restores PID 2's initial
@@ -255,9 +260,14 @@ Minimal `no_std`/`no_main` Multiboot1 x86_64 kernel image.
   input, timers beyond PIT)
 - exception handlers other than the breakpoint probe still log and halt; only
   vectors 0, 3, 6, 8, 13, 14, 0x80 and IRQs 32..47 have dedicated gates
-- realtime `clock` returns `ENOSYS`; no `syscall`/`sysret` MSR entry path; SMP,
-  >1 GiB paging, formal security audit, and user-mode privilege-escalation or
-  bad-pointer race testing are absent
+- the CMOS RTC realtime clock is read synchronously with a bounded UIP wait
+  and no NMI/RTC interrupt handling, timezone/NTP sync, or cross-core
+  locking; ring-3 `clock(Realtime, ...)` shares the boot-tested decoder path
+  (the built-in PID 1 self-test still calls only Monotonic, so the ring-3
+  Realtime return path is not separately traced by boot-check). No
+  `syscall`/`sysret` MSR entry path; SMP, >1 GiB paging, formal security
+  audit, and user-mode privilege-escalation or bad-pointer race testing are
+  absent
 - PID 1 runs on the boot 2 MiB user page before per-process W^X page tables
   activate for the ELFs
 
@@ -285,14 +295,17 @@ and builds, in order:
    boot kernel)
 5. `build/libalphex_ramfs.rlib` from `crates/alphex-ramfs/src/lib.rs` (the
    static RAMFS backend)
-6. `build/alphex-kernel.elf` with the same flags as before
+6. `build/libalphex_rtc.rlib` from `crates/alphex-rtc/src/lib.rs` (safe
+   `no_std` CMOS RTC decoder)
+7. `build/alphex-kernel.elf` with the same flags as before
    (`-C panic=abort -C relocation-model=static -C code-model=kernel`, `ld -T
    linker.ld -nostdlib -no-pie --build-id=none`) plus
    `--extern alphex_abi=... --extern alphex_kernel=...
-   --extern alphex_kernel_core=... --extern alphex_ramfs=...`
+   --extern alphex_kernel_core=... --extern alphex_ramfs=...
+   --extern alphex_rtc=...`
 
 No external registry crates are used. The final M8 image has `.bss`
-`0x126000..0x1f8000` (heap at `0x1b7000`, 96-frame pool at `0x12d000`),
+`0x127000..0x1f8270` (heap at `0x1b8000`, 96-frame pool at `0x12e000`),
 entirely below the 2 MiB supervisor boundary.
 
 ## Verification
@@ -312,13 +325,13 @@ entirely below the 2 MiB supervisor boundary.
   (`q35` and `pc`, TCG): real serial logs show the M8 boot prefix
   (`ALPHEX_POLICY_OK tasks=3 rules=24 max_user_pages=512`,
   `ALPHEX_RAMFS_OK files=0 handles=0`), the unchanged M5 PID 1 trace (seq 1..8),
-  ELF loads (`pid=2` bytes=1673 CR3 `0x12d000`; `pid=3` bytes=1167 CR3
-  `0x143000`), `KSTACK_LOAD` sp0 `0x1aed80`/`0x1b6d80`,
+  ELF loads (`pid=2` bytes=1673 CR3 `0x12e000`; `pid=3` bytes=1167 CR3
+  `0x144000`), `KSTACK_LOAD` sp0 `0x1afd80`/`0x1b7d80`,
   `ALPHEX_WX_PAGING active=1`, RAMFS open/write/stat/read/close checks,
   policy-denied `munmap` at seq 27/35, interleaved timer-preemption pairs
-  between PID 2 and PID 3 after seq 27 (in the final re-run after the doc-only
-  source rebuild: 235 pairs on `q35`: 117 × 2→3 and 118 × 3→2; 241 on `pc`:
-  120 × 2→3 and 121 × 3→2 — counts vary with
+  between PID 2 and PID 3 after seq 27 (in the final re-run after the RTC rebuild: 391 pairs on
+  `q35`: 195 × 2→3 and 196 × 3→2; 601 on `pc`:
+  300 × 2→3 and 301 × 3→2 — counts vary with
   emulator timing), `wait` blocking/deferred return, frame reclamation, and
   `ALPHEX_SCHED_IDLE`. `alphex-boot-check` reported 12/12 image checks and
   accepted both logs. Earlier M7/M6/M5/M4/M3/M2 boot records are retained in
@@ -332,8 +345,8 @@ entirely below the 2 MiB supervisor boundary.
 ## Current image hashes
 
 - `build/alphex-kernel.elf` SHA-256:
-  `18c7a2d1c6fcde6e36fcd97efeff2604d667e5e1e5a07563fd7efb15c5c2a417`
-  (1060584 bytes, ELF64 x86-64 EXEC, entry `0x10000c`)
+  `a3ce4ff9c2f605ca5d030a70c0dbeba7b03d18e95377de16602aa9261df2d3d7`
+  (1067264 bytes, ELF64 x86-64 EXEC, entry `0x10000c`)
 - `build/user-hello.elf` SHA-256:
   `3188c16ef65c2177991ff934c07fa529a3a0d294086592f7bce883777462de1e`
   (9008 bytes, embedded static x86-64 `ET_EXEC`, entry `0x200000`, PID 2)

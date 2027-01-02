@@ -36,6 +36,7 @@ pub mod policy;
 pub mod process;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::fmt;
 
 use alphex_fs::{validate_name, FsError, NodeId, NodeKind, Vfs, MAX_FILE_BYTES, MAX_NODES, MAX_TOTAL_BYTES, ROOT_ID};
 use alphex_init::{is_valid_identifier, FailureReport, ServiceManager, ServiceName, ServiceSpec};
@@ -56,6 +57,11 @@ use policy::capability_name;
 pub const MAX_IPC_PAYLOAD_BYTES: usize = 64 * 1024;
 /// Maximum number of queued messages per receiver inbox.
 pub const MAX_IPC_QUEUE: usize = 64;
+/// Maximum number of capability entries reported by a single bounded query.
+///
+/// The kernel capability enum currently has eight members, so a query report
+/// is fixed-size regardless of how many requests a service has made.
+pub const MAX_CAPABILITY_QUERY_ENTRIES: usize = 8;
 
 /// Maximum byte length of an audit target or actor label.
 const MAX_LABEL_BYTES: usize = 128;
@@ -69,6 +75,93 @@ pub struct IpcMessage {
     pub to: String,
     /// Message payload (at most [`MAX_IPC_PAYLOAD_BYTES`] bytes).
     pub payload: Vec<u8>,
+}
+
+/// Validated sender or recipient identifier for typed IPC endpoints.
+///
+/// Construction enforces the same bounded identifier rules as service names
+/// (`[A-Za-z0-9][A-Za-z0-9._-]*`, at most 64 bytes), so malformed endpoints
+/// are rejected before any policy check or queue access.
+#[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
+pub struct IpcEndpoint(String);
+
+impl IpcEndpoint {
+    /// Validates `name` and wraps it as an endpoint.
+    pub fn new(name: &str) -> Result<Self, SystemError> {
+        if valid_actor_name(name) {
+            Ok(Self(name.to_string()))
+        } else {
+            Err(SystemError::InvalidIpcEndpoint(bounded_label(name)))
+        }
+    }
+
+    /// Returns the validated endpoint name.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for IpcEndpoint {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// Bounded receipt returned by [`SystemRuntime::ipc_try_send`].
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct IpcSendReceipt {
+    /// Validated sender.
+    pub from: String,
+    /// Validated recipient.
+    pub to: String,
+    /// Payload size in bytes (at most [`MAX_IPC_PAYLOAD_BYTES`]).
+    pub bytes: usize,
+    /// Recipient queue depth after this message was accepted (at most [`MAX_IPC_QUEUE`]).
+    pub queued: usize,
+}
+
+/// Bounded capability view returned by [`SystemRuntime::query_capabilities`].
+///
+/// Both sets are fixed-size bit sets over the eight kernel capabilities, so
+/// the report cannot grow with request history or duplicate pending entries.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CapabilitySummary {
+    /// Bounded service label queried.
+    pub service: String,
+    /// Capabilities currently granted to the service.
+    pub granted: CapabilitySet,
+    /// Capabilities requested but not yet granted.
+    pub pending: CapabilitySet,
+}
+
+impl CapabilitySummary {
+    /// Returns true if `capability` is currently granted.
+    pub fn is_granted(&self, capability: Capability) -> bool {
+        self.granted.contains(capability)
+    }
+
+    /// Returns true if `capability` is pending (requested, not granted).
+    pub fn is_pending(&self, capability: Capability) -> bool {
+        self.pending.contains(capability)
+    }
+
+    /// Stable names of granted capabilities in declaration order.
+    pub fn granted_names(&self) -> Vec<&'static str> {
+        all_capabilities()
+            .into_iter()
+            .filter(|capability| self.granted.contains(*capability))
+            .map(capability_name)
+            .collect()
+    }
+
+    /// Stable names of pending capabilities in declaration order.
+    pub fn pending_names(&self) -> Vec<&'static str> {
+        all_capabilities()
+            .into_iter()
+            .filter(|capability| self.pending.contains(*capability))
+            .map(capability_name)
+            .collect()
+    }
 }
 
 /// Policy-gated system runtime supervisor.
@@ -464,6 +557,12 @@ impl SystemRuntime {
     }
 
     /// Grants a previously requested capability to `service`.
+    ///
+    /// A service actor may only grant a capability it already holds itself;
+    /// attempting to grant a right it lacks returns
+    /// [`SystemError::PrivilegeEscalation`] without consuming the pending
+    /// request. Non-service controller actors (not registered) are governed
+    /// solely by the `manage-services` policy action.
     pub fn grant_capability(
         &mut self,
         actor: &str,
@@ -473,6 +572,16 @@ impl SystemRuntime {
         let target = capability_name(capability);
         let result = (|| -> Result<(), SystemError> {
             self.authorize(actor, Operation::CapabilityGrant)?;
+            if self.services.is_registered(actor) {
+                let held = self.granted.get(actor).copied().unwrap_or_default();
+                if !held.contains(capability) {
+                    return Err(SystemError::PrivilegeEscalation {
+                        actor: actor.to_string(),
+                        service: service.to_string(),
+                        capability,
+                    });
+                }
+            }
             if !self.services.is_registered(service) {
                 return Err(SystemError::UnknownService(service.to_string()));
             }
@@ -524,11 +633,48 @@ impl SystemRuntime {
     }
 
     /// Returns the capability set currently granted to `service`.
+    ///
+    /// This legacy read-only accessor is not policy-gated or audited;
+    /// policy-gated queries should use [`SystemRuntime::query_capabilities`].
     pub fn capability_set(&self, service: &str) -> Result<CapabilitySet, SystemError> {
         if !self.services.is_registered(service) {
             return Err(SystemError::UnknownService(service.to_string()));
         }
         Ok(self.granted.get(service).copied().unwrap_or_default())
+    }
+
+    /// Policy-gated, audited capability query for `service`.
+    ///
+    /// Requires [`Operation::CapabilityQuery`] (`manage-services`). The
+    /// authorization check runs before target existence is inspected, so an
+    /// unauthorized actor cannot use this query to probe for registered
+    /// services. The returned [`CapabilitySummary`] is bounded to the eight
+    /// kernel capabilities.
+    pub fn query_capabilities(
+        &mut self,
+        actor: &str,
+        service: &str,
+    ) -> Result<CapabilitySummary, SystemError> {
+        let target = bounded_label(service);
+        let result = (|| -> Result<CapabilitySummary, SystemError> {
+            self.authorize(actor, Operation::CapabilityQuery)?;
+            if !self.services.is_registered(service) {
+                return Err(SystemError::UnknownService(service.to_string()));
+            }
+            let granted = self.granted.get(service).copied().unwrap_or_default();
+            let mut pending = CapabilitySet::empty();
+            for (pending_service, capability) in &self.pending_capabilities {
+                if pending_service == service && !granted.contains(*capability) {
+                    pending = pending.with(*capability);
+                }
+            }
+            Ok(CapabilitySummary {
+                service: target.clone(),
+                granted,
+                pending,
+            })
+        })();
+        self.finish(actor, "capability.query", &target, result)
     }
 
     // --- Workspace filesystem ---------------------------------------------
@@ -676,6 +822,14 @@ impl SystemRuntime {
 
     // --- IPC ---------------------------------------------------------------
 
+    fn require_running_service(&self, name: &str) -> Result<(), SystemError> {
+        match self.services.state(name) {
+            Ok(alphex_init::ServiceState::Running) => Ok(()),
+            Ok(_) => Err(SystemError::ServiceNotRunning(name.to_string())),
+            Err(_) => Err(SystemError::UnknownService(name.to_string())),
+        }
+    }
+
     /// Sends a payload from `actor` to a registered receiver.
     ///
     /// Requires `Operation::IpcSend` authorization (runtime allowlist).
@@ -744,6 +898,104 @@ impl SystemRuntime {
             return Err(SystemError::UnknownService(actor.to_string()));
         }
         Ok(self.ipc.get(actor).map_or(0, VecDeque::len))
+    }
+
+    /// Typed non-blocking IPC send between two live service endpoints.
+    ///
+    /// Differences from the legacy [`SystemRuntime::ipc_send`]:
+    /// - endpoints are pre-validated [`IpcEndpoint`] values;
+    /// - both sender and recipient must be registered and `Running`
+    ///   (`UnknownService` / `ServiceNotRunning`);
+    /// - authorization (`Operation::IpcSend`) is checked before either
+    ///   endpoint or the recipient's existence/state is inspected, so an
+    ///   unallowlisted actor learns nothing about the target;
+    /// - payload size (`MAX_IPC_PAYLOAD_BYTES`) and queue depth
+    ///   (`MAX_IPC_QUEUE`) remain enforced, and the accepted message returns
+    ///   a bounded [`IpcSendReceipt`].
+    ///
+    /// Audited as `ipc.send`.
+    pub fn ipc_try_send(
+        &mut self,
+        from: &IpcEndpoint,
+        to: &IpcEndpoint,
+        payload: &[u8],
+    ) -> Result<IpcSendReceipt, SystemError> {
+        let actor = from.as_str();
+        let target = bounded_label(to.as_str());
+        let result = (|| -> Result<IpcSendReceipt, SystemError> {
+            self.authorize(actor, Operation::IpcSend)?;
+            self.require_running_service(actor)?;
+            if payload.len() > MAX_IPC_PAYLOAD_BYTES {
+                return Err(SystemError::IpcPayloadTooLarge {
+                    bytes: payload.len(),
+                    limit: MAX_IPC_PAYLOAD_BYTES,
+                });
+            }
+            let recipient = to.as_str();
+            self.require_running_service(recipient)?;
+            let queue = self
+                .ipc
+                .get_mut(recipient)
+                .ok_or_else(|| SystemError::UnknownService(recipient.to_string()))?;
+            if queue.len() >= MAX_IPC_QUEUE {
+                return Err(SystemError::IpcQueueFull {
+                    service: recipient.to_string(),
+                });
+            }
+            queue.push_back(IpcMessage {
+                from: actor.to_string(),
+                to: recipient.to_string(),
+                payload: payload.to_vec(),
+            });
+            Ok(IpcSendReceipt {
+                from: actor.to_string(),
+                to: recipient.to_string(),
+                bytes: payload.len(),
+                queued: queue.len(),
+            })
+        })();
+        self.finish(actor, "ipc.send", &target, result)
+    }
+
+    /// Non-blocking poll/receive for a live service endpoint.
+    ///
+    /// Returns `Ok(None)` when the inbox is empty instead of a blocking-style
+    /// `IpcQueueEmpty` error. Requires `Operation::IpcReceive` allowlisting
+    /// (checked before registration/state) and a `Running` service. Audited
+    /// as `ipc.try-recv`.
+    pub fn ipc_try_recv(
+        &mut self,
+        endpoint: &IpcEndpoint,
+    ) -> Result<Option<IpcMessage>, SystemError> {
+        let actor = endpoint.as_str();
+        let result = (|| -> Result<Option<IpcMessage>, SystemError> {
+            self.authorize(actor, Operation::IpcReceive)?;
+            self.require_running_service(actor)?;
+            let queue = self
+                .ipc
+                .get_mut(actor)
+                .ok_or_else(|| SystemError::UnknownService(actor.to_string()))?;
+            Ok(queue.pop_front())
+        })();
+        self.finish(actor, "ipc.try-recv", actor, result)
+    }
+
+    /// Polls the current bounded queue depth of a live service endpoint.
+    ///
+    /// Requires `Operation::IpcReceive` allowlisting and a `Running` service.
+    /// Returns at most [`MAX_IPC_QUEUE`]. Audited as `ipc.poll`.
+    pub fn ipc_poll_depth(&mut self, endpoint: &IpcEndpoint) -> Result<usize, SystemError> {
+        let actor = endpoint.as_str();
+        let result = (|| -> Result<usize, SystemError> {
+            self.authorize(actor, Operation::IpcReceive)?;
+            self.require_running_service(actor)?;
+            let queue = self
+                .ipc
+                .get(actor)
+                .ok_or_else(|| SystemError::UnknownService(actor.to_string()))?;
+            Ok(queue.len())
+        })();
+        self.finish(actor, "ipc.poll", actor, result)
     }
 
     // --- Process table and scheduler --------------------------------------
@@ -927,6 +1179,7 @@ fn audit_outcome(error: &SystemError) -> AuditOutcome {
         SystemError::PolicyDenied { .. }
         | SystemError::CapabilityDenied { .. }
         | SystemError::CapabilityNotRequested { .. }
+        | SystemError::PrivilegeEscalation { .. }
         | SystemError::QuotaExceeded { .. }
         | SystemError::IpcPayloadTooLarge { .. }
         | SystemError::IpcQueueFull { .. }

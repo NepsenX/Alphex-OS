@@ -50,7 +50,8 @@ pub const fn operation_action(operation: Operation) -> Option<ActionKind> {
         | Operation::ServiceRestart
         | Operation::ServiceRegister
         | Operation::CapabilityGrant
-        | Operation::CapabilityRevoke => Some(ActionKind::ManageServices),
+        | Operation::CapabilityRevoke
+        | Operation::CapabilityQuery => Some(ActionKind::ManageServices),
         Operation::FsRead => Some(ActionKind::ReadStorage),
         Operation::FsWrite | Operation::FsDelete => Some(ActionKind::WriteStorage),
         Operation::CapabilityRequest

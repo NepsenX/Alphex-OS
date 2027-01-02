@@ -14,6 +14,7 @@ Host-testable, `no_std`-compatible kernel core primitives:
 - bounded software x86_64 4-level page-table model with canonical checks, map/unmap/protect/translate and W^X enforcement (`vm`)
 - draft native syscall numbers and structured errors
 - bounded syscall dispatcher with per-task capabilities and IPC inboxes, shared page-table model, monotonic clock and telemetry (`dispatcher`)
+- per-process user virtual-memory model over the bounded user window: anonymous demand-zero `mmap`, partial `munmap`, `brk` heap, fork-style COW sharing, frame reference counts, and R/W/X/NX validation (`user_mm`)
 
 Status: **early scaffold only**. This is not a bootable kernel image. Missing
 pieces: architecture entry, UEFI/Limine boot, real page-table construction,
@@ -23,7 +24,10 @@ host-tested host primitives (M2/M3), not yet wired into a boot path. The
 software page-table model (`vm`) is also host-tested only; real CR3/page-table
 programming belongs to the architecture boot crate. The syscall dispatcher
 (`dispatcher`) is a host-testable kernel-call model for M3/M4; it is not yet
-wired into a trap entry or userspace loader.
+wired into a trap entry or userspace loader. The `user_mm` address-space model
+is likewise host-tested only: it tracks virtual mappings, frame reference
+counts and COW/zero-fill metadata without storing page contents, and is not yet
+wired into `kernel/alphex-boot` or hardware page tables.
 
 Build/test on a normal host:
 
@@ -35,6 +39,6 @@ Direct `rustc` verification:
 
 ```bash
 <toolchain>/bin/rustc --edition=2024 --test kernel/alphex-kernel/src/lib.rs -o /tmp/alphex-kernel-dispatch-test
-/tmp/alphex-kernel-dispatch-test   # 76 tests: 53 existing + 23 dispatcher tests
+/tmp/alphex-kernel-dispatch-test   # 129 tests (including 29 user_mm tests)
 <toolchain>/bin/rustc --edition=2024 --crate-type rlib kernel/alphex-kernel/src/lib.rs -o /tmp/libalphex_kernel_dispatch.rlib
 ```

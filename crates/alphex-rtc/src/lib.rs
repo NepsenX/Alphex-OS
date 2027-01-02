@@ -143,7 +143,7 @@ impl CmosRegisters {
             Ok(v) => v,
             Err(e) => return Err(e),
         };
-        if !(1..=12).contains(&month) {
+        if month < 1 || month > 12 {
             return Err(RtcError::OutOfRange);
         }
 
@@ -158,12 +158,12 @@ impl CmosRegisters {
             if century > 99 {
                 return Err(RtcError::OutOfRange);
             }
-            century * 100 + year_lo
+            century as u16 * 100 + year_lo as u16
         } else {
             if year_lo > 99 {
                 return Err(RtcError::OutOfRange);
             }
-            2000 + year_lo
+            2000 + year_lo as u16
         };
         if year > 9999 {
             return Err(RtcError::UnsupportedYear);
@@ -324,6 +324,7 @@ mod tests {
         r.month = 12;
         r.year = 99;
         r.status_b = STATUS_B_BINARY | STATUS_B_24_HOUR;
+        r.century = Some(20);
         let dt = r.decode(true).unwrap();
         assert_eq!(
             dt,
@@ -337,7 +338,7 @@ mod tests {
                 weekday: 3
             }
         );
-        assert_eq!(dt.to_unix_seconds().unwrap(), 4_102_444_339);
+        assert_eq!(dt.to_unix_seconds().unwrap(), 4_102_444_739);
     }
 
     #[test]
@@ -363,7 +364,12 @@ mod tests {
         assert_eq!(r.decode(true).unwrap().day, 29);
         r.year = bcd(23);
         assert_eq!(r.decode(true), Err(RtcError::InvalidDate));
-        r.year = bcd(0);
+        r.year = bcd(0); // century 20 -> year 2000 is a leap year
+        assert_eq!(r.decode(true).unwrap().year, 2000);
+        r.year = bcd(69);
+        r.century = Some(bcd(19)); // 1969 unsupported
+        r.day = bcd(31);
+        r.month = bcd(12);
         assert_eq!(r.decode(true), Err(RtcError::UnsupportedYear));
     }
 
@@ -373,8 +379,10 @@ mod tests {
         r.seconds = 0x5A;
         assert_eq!(r.decode(true), Err(RtcError::InvalidBcd));
         r = regs_24h_bcd();
-        r.minutes = 0x60;
+        r.minutes = 0x6A;
         assert_eq!(r.decode(true), Err(RtcError::InvalidBcd));
+        r.minutes = 0x60;
+        assert_eq!(r.decode(true), Err(RtcError::OutOfRange));
     }
 
     #[test]

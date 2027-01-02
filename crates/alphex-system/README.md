@@ -94,6 +94,67 @@ bounded, deterministic, in-process process model used by `SystemRuntime`:
   grants, and do not start or stop `alphex-init` services; the service
   capability/start checks are unchanged and remain separate.
 
+## Capability management
+
+Per-service capabilities are still stored as a fixed [`CapabilitySet`] over
+the eight `alphex-kernel-core` capabilities. All mutating and query paths are
+routed through `SystemRuntime` with Blood policy gating and audit records:
+
+- `request_capability(actor, capability)` — self-request only; requires
+  `Operation::CapabilityRequest` (`spawn-task`). Duplicate requests collapse
+  into one pending entry. Audited as `capability.request`.
+- `grant_capability(actor, service, capability)` — requires
+  `Operation::CapabilityGrant` (`manage-services`) and a matching pending
+  request (`CapabilityNotRequested` otherwise). If `actor` is a registered
+  service, it must already hold `capability`, otherwise the grant fails closed
+  with `SystemError::PrivilegeEscalation` (code `privilege-escalation`), the
+  pending request is preserved, and nothing is granted. Unregistered
+  controller actors are governed by policy alone. Audited as
+  `capability.grant`.
+- `revoke_capability(actor, service, capability)` — requires
+  `Operation::CapabilityRevoke` (`manage-services`). Removes the grant and
+  cancels any pending request for that capability; revocation is idempotent
+  and takes effect for the next start gate (it does not stop a running
+  service). Audited as `capability.revoke`.
+- `query_capabilities(actor, service)` — requires
+  `Operation::CapabilityQuery` (`manage-services`) and returns a
+  `CapabilitySummary { service, granted, pending }` containing two fixed
+  `CapabilitySet` bit sets plus stable name accessors (at most
+  `MAX_CAPABILITY_QUERY_ENTRIES = 8` names each). Authorization is checked
+  before target registration is inspected, so unauthorized actors receive
+  `PolicyDenied` regardless of whether the target exists. Audited as
+  `capability.query` with a bounded, 128-byte-truncated target label.
+- `capability_set(service)` remains as a legacy un-audited read-only accessor
+  for compatibility; use `query_capabilities` when policy gating/auditing is
+  required.
+
+## Typed IPC endpoints
+
+The legacy `ipc_send` / `ipc_receive` / `ipc_pending` methods are preserved
+unchanged for compatibility. The typed endpoint API adds explicit validation,
+liveness checks, and non-blocking poll semantics over the same bounded queues:
+
+- `IpcEndpoint::new(name)` validates sender/recipient identifiers with the
+  service-name rules (`[A-Za-z0-9][A-Za-z0-9._-]*`, max 64 bytes) and returns
+  `InvalidIpcEndpoint` for malformed input.
+- `ipc_try_send(&from, &to, payload) -> Result<IpcSendReceipt, SystemError>` —
+  checks `Operation::IpcSend` allowlist first, then requires both endpoints to
+  be registered and `Running` (`UnknownService` / `ServiceNotRunning`),
+  enforces `MAX_IPC_PAYLOAD_BYTES` and `MAX_IPC_QUEUE`, and returns
+  `IpcSendReceipt { from, to, bytes, queued }`. Audited as `ipc.send`.
+- `ipc_try_recv(&endpoint) -> Result<Option<IpcMessage>, SystemError>` —
+  requires `Operation::IpcReceive` allowlist and a `Running` service; returns
+  `Ok(None)` on an empty inbox (explicit poll/try-recv semantics) rather than
+  `IpcQueueEmpty`. Audited as `ipc.try-recv`.
+- `ipc_poll_depth(&endpoint) -> Result<usize, SystemError>` — requires
+  `Operation::IpcReceive` allowlist and a `Running` service; returns the
+  bounded queue depth (`<= MAX_IPC_QUEUE`). Audited as `ipc.poll`.
+- Authorization is checked before registration/state lookup, and the sender
+  is validated before the recipient is inspected, so unallowlisted actors get
+  identical `PolicyDenied` errors for existing and non-existent targets.
+- Each recipient owns an independent FIFO queue; a full queue for one
+  recipient does not block sends to another.
+
 ## Scope and honest limits
 
 - In-process supervisor model only: it does not spawn OS processes or threads,
@@ -115,7 +176,18 @@ bounded, deterministic, in-process process model used by `SystemRuntime`:
   parser; unknown capability strings cannot be granted and therefore fail the
   service start gate.
 - Revoking a capability does not stop a currently running service; it is
-  re-checked on the next start.
+  re-checked on the next start. There is no live revocation signal into
+  already-running work.
+- Privilege-escalation protection is scoped to `grant_capability`: a
+  registered service actor must already hold the capability it grants. It is
+  not a full ACL or delegation model, and unregistered controller actors are
+  trusted to whatever Blood `manage-services` policy allows.
+- Typed IPC endpoints are still an in-process model: no OS-level channels,
+  sockets, shared memory, blocking/wakeup primitives, or kernel routing.
+  Messages are copied into per-service `VecDeque`s in memory and disappear
+  with the runtime. Liveness checks require `ServiceState::Running` only for
+  the new typed endpoints; legacy `ipc_send`/`ipc_receive` keep their original
+  registered-service checks for compatibility.
 - Service dependency starts verify each dependency's required capabilities
   against that dependency's own runtime grant (not the requesting service's
   grant), then pass the union of required capabilities to `alphex-init`'s
@@ -125,8 +197,9 @@ bounded, deterministic, in-process process model used by `SystemRuntime`:
 
 ## Verification
 
-Built and tested directly with `rustc` (no Cargo/network needed); see
-`docs/IMPLEMENTATION-STATUS.md` for exact commands and counts. At time of
-writing: 31 unit tests pass with `-D warnings` (the original 24 supervisor and
-process-table tests preserved plus 7 focused M8 parent/zombie/reap/frame/audit
-tests).
+Built and tested directly with `rustc` (no Cargo/network needed) against
+locally built dependency rlibs in `/tmp/system-libs`; see
+`docs/IMPLEMENTATION-STATUS.md` for repository-wide status. At time of
+writing: 43 unit tests pass with `-D warnings` (the original 31 supervisor,
+process-table, and M8 tests preserved plus 12 focused capability-management
+and typed-IPC tests).
