@@ -166,7 +166,8 @@ mod tests {
         ioapic[0] = 1;
         ioapic[1] = 12;
         ioapic[2] = 8;
-        ioapic[8..12].copy_from_slice(&0xFEC0_0000u32.to_le_bytes());
+        ioapic[4..8].copy_from_slice(&0xFEC0_0000u32.to_le_bytes());
+        ioapic[8..12].copy_from_slice(&0u32.to_le_bytes());
         let table = build_madt(&[lapic_entry(0, 0, 1), ioapic]);
         let madt = parse_madt(&table).unwrap();
         let topo = CpuTopology::from_madt(&madt);

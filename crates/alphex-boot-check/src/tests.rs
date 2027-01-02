@@ -550,11 +550,13 @@ fn markers_must_be_embedded_in_the_image() {
 }
 
 const VALID_LOG: &str = "\
+ALPHEX_SYSCALL_MSR_OK lstar=0x100146
 ALPHEX_BOOT magic=0x2badb002 mbi=0x10000
 ALPHEX_MEMORY_MAP regions=2 usable_kib=130555
 ALPHEX_HEAP_OK heap_kib=256 reused=2
-ALPHEX_POLICY_OK tasks=3 rules=24 max_user_pages=512
+ALPHEX_POLICY_OK tasks=3 rules=36 max_user_pages=512
 ALPHEX_RAMFS_OK files=0 handles=0
+ALPHEX_ACPI_OK rev=0 tables=5 lapic=0xfee00000 cpus=1
 ALPHEX_BREAKPOINT_RECOVERED
 ALPHEX_TIMER_OK ticks=3
 ALPHEX_BOOT_OK
@@ -585,107 +587,142 @@ ALPHEX_KSTACK_LOAD pid=3 sp0=0x174000
 ALPHEX_WX_PAGING active=1
 ALPHEX_ELF_ENTER pid=2
 ALPHEX_CR3_SWITCH pid=2 cr3=0x158000
-ALPHEX_USER_SYSCALL seq=9 nr=2 cpl=3
+ALPHEX_USER_SYSCALL seq=9 nr=10 cpl=3
+ALPHEX_IPC_SEND from=2 to=3 len=14
+ALPHEX_SYSCALL_RETURN seq=9 nr=10 ret=0
+ALPHEX_USER_SYSCALL seq=10 nr=14 cpl=3
+ALPHEX_SYSCALL_RETURN seq=10 nr=14 ret=27
+ALPHEX_USER_SYSCALL seq=11 nr=12 cpl=3
+ALPHEX_SYSCALL_RETURN seq=11 nr=12 ret=2
+ALPHEX_USER_SYSCALL seq=12 nr=13 cpl=3
+ALPHEX_SYSCALL_RETURN seq=12 nr=13 ret=0
+ALPHEX_USER_SYSCALL seq=13 nr=12 cpl=3
+ALPHEX_SYSCALL_RETURN seq=13 nr=12 ret=2
+ALPHEX_USER_SYSCALL seq=14 nr=2 cpl=3
 ALPHEX_P2_A
-ALPHEX_SYSCALL_RETURN seq=9 nr=2 ret=12
-ALPHEX_USER_SYSCALL seq=10 nr=8 cpl=3
-ALPHEX_SYSCALL_RETURN seq=10 nr=8 ret=0
+ALPHEX_SYSCALL_RETURN seq=14 nr=2 ret=12
+ALPHEX_USER_SYSCALL seq=15 nr=8 cpl=3
+ALPHEX_SYSCALL_RETURN seq=15 nr=8 ret=0
 ALPHEX_SCHED_SWITCH from=2 to=3 reason=yield
 ALPHEX_CR3_SWITCH pid=3 cr3=0x159000
-ALPHEX_USER_SYSCALL seq=11 nr=2 cpl=3
+ALPHEX_USER_SYSCALL seq=16 nr=2 cpl=3
 ALPHEX_P3_A
-ALPHEX_SYSCALL_RETURN seq=11 nr=2 ret=12
-ALPHEX_USER_SYSCALL seq=12 nr=8 cpl=3
-ALPHEX_SYSCALL_RETURN seq=12 nr=8 ret=0
+ALPHEX_SYSCALL_RETURN seq=16 nr=2 ret=12
+ALPHEX_USER_SYSCALL seq=17 nr=8 cpl=3
+ALPHEX_SYSCALL_RETURN seq=17 nr=8 ret=0
 ALPHEX_SCHED_SWITCH from=3 to=2 reason=yield
 ALPHEX_CR3_SWITCH pid=2 cr3=0x158000
-ALPHEX_USER_SYSCALL seq=13 nr=2 cpl=3
+ALPHEX_USER_SYSCALL seq=18 nr=2 cpl=3
 ALPHEX_P2_B
-ALPHEX_SYSCALL_RETURN seq=13 nr=2 ret=12
-ALPHEX_USER_SYSCALL seq=14 nr=8 cpl=3
-ALPHEX_SYSCALL_RETURN seq=14 nr=8 ret=0
+ALPHEX_SYSCALL_RETURN seq=18 nr=2 ret=12
+ALPHEX_USER_SYSCALL seq=19 nr=8 cpl=3
+ALPHEX_SYSCALL_RETURN seq=19 nr=8 ret=0
 ALPHEX_SCHED_SWITCH from=2 to=3 reason=yield
 ALPHEX_CR3_SWITCH pid=3 cr3=0x159000
-ALPHEX_USER_SYSCALL seq=15 nr=2 cpl=3
+ALPHEX_USER_SYSCALL seq=20 nr=2 cpl=3
 ALPHEX_P3_B
-ALPHEX_SYSCALL_RETURN seq=15 nr=2 ret=12
-ALPHEX_USER_SYSCALL seq=16 nr=8 cpl=3
-ALPHEX_SYSCALL_RETURN seq=16 nr=8 ret=0
+ALPHEX_SYSCALL_RETURN seq=20 nr=2 ret=12
+ALPHEX_USER_SYSCALL seq=21 nr=8 cpl=3
+ALPHEX_SYSCALL_RETURN seq=21 nr=8 ret=0
 ALPHEX_SCHED_SWITCH from=3 to=2 reason=yield
 ALPHEX_CR3_SWITCH pid=2 cr3=0x158000
-ALPHEX_USER_SYSCALL seq=17 nr=2 cpl=3
+ALPHEX_USER_SYSCALL seq=22 nr=2 cpl=3
 ALPHEX_P2_C
-ALPHEX_SYSCALL_RETURN seq=17 nr=2 ret=12
-ALPHEX_USER_SYSCALL seq=18 nr=6 cpl=3
-ALPHEX_SYSCALL_RETURN seq=18 nr=6 ret=2
-ALPHEX_USER_SYSCALL seq=19 nr=3 cpl=3
-ALPHEX_SYSCALL_RETURN seq=19 nr=3 ret=3
-ALPHEX_USER_SYSCALL seq=20 nr=2 cpl=3
-ALPHEX_SYSCALL_RETURN seq=20 nr=2 ret=18
-ALPHEX_USER_SYSCALL seq=21 nr=3 cpl=3
-ALPHEX_SYSCALL_RETURN seq=21 nr=3 ret=4
-ALPHEX_USER_SYSCALL seq=22 nr=5 cpl=3
-ALPHEX_SYSCALL_RETURN seq=22 nr=5 ret=0
-ALPHEX_USER_SYSCALL seq=23 nr=1 cpl=3
-ALPHEX_SYSCALL_RETURN seq=23 nr=1 ret=18
-ALPHEX_USER_SYSCALL seq=24 nr=4 cpl=3
-ALPHEX_SYSCALL_RETURN seq=24 nr=4 ret=0
-ALPHEX_USER_SYSCALL seq=25 nr=4 cpl=3
-ALPHEX_SYSCALL_RETURN seq=25 nr=4 ret=0
-ALPHEX_USER_SYSCALL seq=26 nr=2 cpl=3
+ALPHEX_SYSCALL_RETURN seq=22 nr=2 ret=12
+ALPHEX_USER_SYSCALL seq=23 nr=6 cpl=3
+ALPHEX_SYSCALL_RETURN seq=23 nr=6 ret=2
+ALPHEX_USER_SYSCALL seq=24 nr=3 cpl=3
+ALPHEX_SYSCALL_RETURN seq=24 nr=3 ret=3
+ALPHEX_USER_SYSCALL seq=25 nr=2 cpl=3
+ALPHEX_SYSCALL_RETURN seq=25 nr=2 ret=18
+ALPHEX_USER_SYSCALL seq=26 nr=3 cpl=3
+ALPHEX_SYSCALL_RETURN seq=26 nr=3 ret=4
+ALPHEX_USER_SYSCALL seq=27 nr=5 cpl=3
+ALPHEX_SYSCALL_RETURN seq=27 nr=5 ret=0
+ALPHEX_USER_SYSCALL seq=28 nr=1 cpl=3
+ALPHEX_SYSCALL_RETURN seq=28 nr=1 ret=18
+ALPHEX_USER_SYSCALL seq=29 nr=4 cpl=3
+ALPHEX_SYSCALL_RETURN seq=29 nr=4 ret=0
+ALPHEX_USER_SYSCALL seq=30 nr=4 cpl=3
+ALPHEX_SYSCALL_RETURN seq=30 nr=4 ret=0
+ALPHEX_USER_SYSCALL seq=31 nr=2 cpl=3
 ALPHEX_P2_FS_OK
-ALPHEX_SYSCALL_RETURN seq=26 nr=2 ret=16
-ALPHEX_USER_SYSCALL seq=27 nr=16 cpl=3
+ALPHEX_SYSCALL_RETURN seq=31 nr=2 ret=16
+ALPHEX_USER_SYSCALL seq=32 nr=16 cpl=3
 ALPHEX_POLICY_DENY pid=2 nr=16
-ALPHEX_SYSCALL_RETURN seq=27 nr=16 ret=-1
+ALPHEX_SYSCALL_RETURN seq=32 nr=16 ret=-1
 ALPHEX_PREEMPT from=2 to=3
 ALPHEX_CR3_SWITCH pid=3 cr3=0x159000
 ALPHEX_PREEMPT from=3 to=2
 ALPHEX_CR3_SWITCH pid=2 cr3=0x158000
-ALPHEX_USER_SYSCALL seq=28 nr=2 cpl=3
+ALPHEX_USER_SYSCALL seq=33 nr=2 cpl=3
 ALPHEX_P3_C
-ALPHEX_SYSCALL_RETURN seq=28 nr=2 ret=12
-ALPHEX_USER_SYSCALL seq=29 nr=6 cpl=3
-ALPHEX_SYSCALL_RETURN seq=29 nr=6 ret=3
-ALPHEX_USER_SYSCALL seq=30 nr=3 cpl=3
-ALPHEX_SYSCALL_RETURN seq=30 nr=3 ret=3
-ALPHEX_USER_SYSCALL seq=31 nr=2 cpl=3
-ALPHEX_SYSCALL_RETURN seq=31 nr=2 ret=13
-ALPHEX_USER_SYSCALL seq=32 nr=5 cpl=3
-ALPHEX_SYSCALL_RETURN seq=32 nr=5 ret=0
-ALPHEX_USER_SYSCALL seq=33 nr=4 cpl=3
-ALPHEX_SYSCALL_RETURN seq=33 nr=4 ret=0
-ALPHEX_USER_SYSCALL seq=34 nr=2 cpl=3
-ALPHEX_P3_FS_OK
-ALPHEX_SYSCALL_RETURN seq=34 nr=2 ret=16
-ALPHEX_USER_SYSCALL seq=35 nr=16 cpl=3
-ALPHEX_POLICY_DENY pid=3 nr=16
-ALPHEX_SYSCALL_RETURN seq=35 nr=16 ret=-1
+ALPHEX_SYSCALL_RETURN seq=33 nr=2 ret=12
+ALPHEX_USER_SYSCALL seq=34 nr=6 cpl=3
+ALPHEX_SYSCALL_RETURN seq=34 nr=6 ret=3
+ALPHEX_USER_SYSCALL seq=35 nr=3 cpl=3
+ALPHEX_SYSCALL_RETURN seq=35 nr=3 ret=3
 ALPHEX_USER_SYSCALL seq=36 nr=2 cpl=3
+ALPHEX_SYSCALL_RETURN seq=36 nr=2 ret=13
+ALPHEX_USER_SYSCALL seq=37 nr=5 cpl=3
+ALPHEX_SYSCALL_RETURN seq=37 nr=5 ret=0
+ALPHEX_USER_SYSCALL seq=38 nr=4 cpl=3
+ALPHEX_SYSCALL_RETURN seq=38 nr=4 ret=0
+ALPHEX_USER_SYSCALL seq=39 nr=2 cpl=3
+ALPHEX_P3_FS_OK
+ALPHEX_SYSCALL_RETURN seq=39 nr=2 ret=16
+ALPHEX_USER_SYSCALL seq=40 nr=14 cpl=3
+ALPHEX_SYSCALL_RETURN seq=40 nr=14 ret=1
+ALPHEX_USER_SYSCALL seq=41 nr=14 cpl=3
+ALPHEX_SYSCALL_RETURN seq=41 nr=14 ret=1
+ALPHEX_USER_SYSCALL seq=42 nr=12 cpl=3
+ALPHEX_SYSCALL_RETURN seq=42 nr=12 ret=-1
+ALPHEX_USER_SYSCALL seq=43 nr=11 cpl=3
+ALPHEX_IPC_RECV by=3 from=2 len=14
+ALPHEX_SYSCALL_RETURN seq=43 nr=11 ret=14
+ALPHEX_USER_SYSCALL seq=44 nr=11 cpl=3
+ALPHEX_SYSCALL_RETURN seq=44 nr=11 ret=-11
+ALPHEX_USER_SYSCALL seq=45 nr=15 cpl=3
+ALPHEX_SYSCALL_RETURN seq=45 nr=15 ret=3145728
+ALPHEX_USER_SYSCALL seq=46 nr=15 cpl=3
+ALPHEX_SYSCALL_RETURN seq=46 nr=15 ret=-22
+ALPHEX_USER_SYSCALL seq=47 nr=16 cpl=3
+ALPHEX_SYSCALL_RETURN seq=47 nr=16 ret=0
+ALPHEX_USER_SYSCALL seq=48 nr=2 cpl=3
 ALPHEX_P2_SPIN
-ALPHEX_SYSCALL_RETURN seq=36 nr=2 ret=15
-ALPHEX_USER_SYSCALL seq=37 nr=8 cpl=3
-ALPHEX_SYSCALL_RETURN seq=37 nr=8 ret=0
+ALPHEX_SYSCALL_RETURN seq=48 nr=2 ret=15
+ALPHEX_USER_SYSCALL seq=49 nr=8 cpl=3
+ALPHEX_SYSCALL_RETURN seq=49 nr=8 ret=0
 ALPHEX_SCHED_SWITCH from=2 to=3 reason=yield
 ALPHEX_CR3_SWITCH pid=3 cr3=0x159000
-ALPHEX_USER_SYSCALL seq=38 nr=9 cpl=3
+ALPHEX_USER_SYSCALL seq=50 nr=9 cpl=3
 ALPHEX_SCHED_SWITCH from=2 to=3 reason=wait
 ALPHEX_CR3_SWITCH pid=3 cr3=0x159000
-ALPHEX_USER_SYSCALL seq=39 nr=2 cpl=3
+ALPHEX_SCHED_SWITCH from=3 to=2 reason=timeout
+ALPHEX_CR3_SWITCH pid=2 cr3=0x158000
+ALPHEX_WAIT_TIMEOUT waiter=2 child=3
+ALPHEX_SYSCALL_RETURN seq=50 nr=9 ret=-110
+ALPHEX_USER_SYSCALL seq=51 nr=2 cpl=3
+ALPHEX_P2_TIMEOUT_OK
+ALPHEX_SYSCALL_RETURN seq=51 nr=2 ret=21
+ALPHEX_USER_SYSCALL seq=52 nr=9 cpl=3
+ALPHEX_SCHED_SWITCH from=2 to=3 reason=wait
+ALPHEX_CR3_SWITCH pid=3 cr3=0x159000
+ALPHEX_USER_SYSCALL seq=53 nr=2 cpl=3
 ALPHEX_P3_SPIN
-ALPHEX_SYSCALL_RETURN seq=39 nr=2 ret=15
-ALPHEX_USER_SYSCALL seq=40 nr=7 cpl=3
+ALPHEX_SYSCALL_RETURN seq=53 nr=2 ret=15
+ALPHEX_USER_SYSCALL seq=54 nr=7 cpl=3
 ALPHEX_PROCESS_EXIT pid=3 code=0
 ALPHEX_USER_EXIT code=0
 ALPHEX_SCHED_SWITCH from=3 to=2 reason=exit
 ALPHEX_CR3_SWITCH pid=2 cr3=0x158000
 ALPHEX_FRAME_RECLAIM pid=3 frames=22 free=22
 ALPHEX_WAIT_OK waiter=2 child=3 status=0
-ALPHEX_SYSCALL_RETURN seq=38 nr=9 ret=0
-ALPHEX_USER_SYSCALL seq=41 nr=2 cpl=3
+ALPHEX_SYSCALL_RETURN seq=52 nr=9 ret=0
+ALPHEX_USER_SYSCALL seq=55 nr=2 cpl=3
 ALPHEX_P2_WAIT_OK
-ALPHEX_SYSCALL_RETURN seq=41 nr=2 ret=18
-ALPHEX_USER_SYSCALL seq=42 nr=7 cpl=3
+ALPHEX_SYSCALL_RETURN seq=55 nr=2 ret=18
+ALPHEX_USER_SYSCALL seq=56 nr=7 cpl=3
 ALPHEX_PROCESS_EXIT pid=2 code=0
 ALPHEX_USER_EXIT code=0
 ALPHEX_FRAME_RECLAIM pid=2 frames=22 free=44
@@ -762,21 +799,28 @@ fn serial_log_acceptance() {
     assert!(report.user_mode_entered);
     assert!(report.user_mode_payload);
     assert_eq!(report.user_exit_code, 0);
-    assert_eq!(report.abi_syscalls, 42);
+    assert_eq!(report.abi_syscalls, 56);
     assert_eq!(report.elf_entry, 0x200000);
     assert_eq!(report.elf_segments, 2);
     assert_eq!(report.elf_file_bytes, 200);
     assert!(report.elf_payload);
     assert_eq!(report.process_exits, 3);
     assert_eq!(report.elf_processes, 2);
-    assert_eq!(report.sched_switches, 7);
-    assert_eq!(report.cr3_switches, 7);
+    assert_eq!(report.sched_switches, 9);
+    assert_eq!(report.cr3_switches, 9);
     assert!(report.wx_paging);
-    assert_eq!(report.policy_denies, 2);
+    assert_eq!(report.policy_denies, 1);
     assert_eq!(report.preempt_switches, 2);
     assert_eq!(report.frame_reclaims, 2);
     assert!(report.wait_ok);
     assert_eq!(report.kstack_loads, 2);
+    assert_eq!(report.syscall_msr_lstar, 0x100146);
+    assert!(report.acpi_ok);
+    assert_eq!(report.acpi_tables, 5);
+    assert_eq!(report.acpi_cpus, 1);
+    assert_eq!(report.ipc_sends, 1);
+    assert_eq!(report.ipc_recvs, 1);
+    assert_eq!(report.wait_timeouts, 1);
 }
 
 #[test]
@@ -817,7 +861,7 @@ fn serial_log_validates_m8_abi_selftest() {
     assert!(verify_serial_output(&wrong_nr)
         .unwrap_err()
         .contains("mismatch"));
-    let wrong_seq = VALID_LOG.replacen("seq=9 nr=2 cpl=3", "seq=90 nr=2 cpl=3", 1);
+    let wrong_seq = VALID_LOG.replacen("seq=9 nr=10 cpl=3", "seq=90 nr=10 cpl=3", 1);
     assert!(verify_serial_output(&wrong_seq)
         .unwrap_err()
         .contains("mismatch"));
@@ -913,17 +957,17 @@ fn serial_log_validates_wx_and_elf_enter() {
 #[test]
 fn serial_log_validates_scheduler_trace_order() {
     // Wrong write return value in the cooperative trace.
-    let wrong_write = VALID_LOG.replacen("seq=9 nr=2 ret=12", "seq=9 nr=2 ret=19", 1);
+    let wrong_write = VALID_LOG.replacen("seq=14 nr=2 ret=12", "seq=14 nr=2 ret=19", 1);
     assert!(verify_serial_output(&wrong_write)
         .unwrap_err()
         .contains("ret: 12"));
     // Wrong yield return value.
-    let wrong_yield = VALID_LOG.replacen("seq=10 nr=8 ret=0", "seq=10 nr=8 ret=1", 1);
+    let wrong_yield = VALID_LOG.replacen("seq=15 nr=8 ret=0", "seq=15 nr=8 ret=1", 1);
     assert!(verify_serial_output(&wrong_yield)
         .unwrap_err()
         .contains("ret: 0"));
     // Wrong PID 3 getpid return.
-    let wrong_p3_pid = VALID_LOG.replace("seq=29 nr=6 ret=3", "seq=29 nr=6 ret=2");
+    let wrong_p3_pid = VALID_LOG.replace("seq=34 nr=6 ret=3", "seq=34 nr=6 ret=2");
     assert!(verify_serial_output(&wrong_p3_pid)
         .unwrap_err()
         .contains("ret: 3"));
@@ -993,8 +1037,8 @@ fn serial_log_validates_scheduler_trace_order() {
 fn serial_log_rejects_payload_order_and_text() {
     // Payload after its syscall return line.
     let payload_after_return = VALID_LOG.replacen(
-        "ALPHEX_USER_SYSCALL seq=9 nr=2 cpl=3\nALPHEX_P2_A\nALPHEX_SYSCALL_RETURN seq=9 nr=2 ret=12\n",
-        "ALPHEX_USER_SYSCALL seq=9 nr=2 cpl=3\nALPHEX_SYSCALL_RETURN seq=9 nr=2 ret=12\nALPHEX_P2_A\n",
+        "ALPHEX_USER_SYSCALL seq=14 nr=2 cpl=3\nALPHEX_P2_A\nALPHEX_SYSCALL_RETURN seq=14 nr=2 ret=12\n",
+        "ALPHEX_USER_SYSCALL seq=14 nr=2 cpl=3\nALPHEX_SYSCALL_RETURN seq=14 nr=2 ret=12\nALPHEX_P2_A\n",
         1,
     );
     assert!(verify_serial_output(&payload_after_return)
@@ -1002,8 +1046,8 @@ fn serial_log_rejects_payload_order_and_text() {
         .contains("mismatch"));
     // Payload before its syscall entry line.
     let payload_before_entry = VALID_LOG.replacen(
-        "ALPHEX_USER_SYSCALL seq=9 nr=2 cpl=3\nALPHEX_P2_A\n",
-        "ALPHEX_P2_A\nALPHEX_USER_SYSCALL seq=9 nr=2 cpl=3\n",
+        "ALPHEX_USER_SYSCALL seq=14 nr=2 cpl=3\nALPHEX_P2_A\n",
+        "ALPHEX_P2_A\nALPHEX_USER_SYSCALL seq=14 nr=2 cpl=3\n",
         1,
     );
     assert!(verify_serial_output(&payload_before_entry)
@@ -1154,19 +1198,19 @@ fn serial_log_rejects_wrong_cpl_and_syscall_counts() {
     let missing_entry = without_line(VALID_LOG, "ALPHEX_USER_SYSCALL seq=8 nr=7 cpl=3");
     assert!(verify_serial_output(&missing_entry)
         .unwrap_err()
-        .contains("expected 42 ring-3 ABI syscalls"));
+        .contains("expected 56 ring-3 ABI syscalls"));
     let duplicate_entry = insert_before(
         VALID_LOG,
         "ALPHEX_SCHED_IDLE",
-        "ALPHEX_USER_SYSCALL seq=9 nr=2 cpl=3\n",
+        "ALPHEX_USER_SYSCALL seq=9 nr=10 cpl=3\n",
     );
     assert!(verify_serial_output(&duplicate_entry)
         .unwrap_err()
-        .contains("expected 42 ring-3 ABI syscalls"));
+        .contains("expected 56 ring-3 ABI syscalls"));
     let missing_return = without_line(VALID_LOG, "ALPHEX_SYSCALL_RETURN seq=2 nr=6 ret=1");
     assert!(verify_serial_output(&missing_return)
         .unwrap_err()
-        .contains("expected 39 syscall return lines"));
+        .contains("expected 53 syscall return lines"));
     let duplicate_return = insert_before(
         VALID_LOG,
         "ALPHEX_SCHED_IDLE",
@@ -1174,14 +1218,14 @@ fn serial_log_rejects_wrong_cpl_and_syscall_counts() {
     );
     assert!(verify_serial_output(&duplicate_return)
         .unwrap_err()
-        .contains("expected 39 syscall return lines"));
+        .contains("expected 53 syscall return lines"));
     let extra_exit_return = VALID_LOG.replace(
         "ALPHEX_USER_SYSCALL seq=8 nr=7 cpl=3\n",
         "ALPHEX_USER_SYSCALL seq=8 nr=7 cpl=3\nALPHEX_SYSCALL_RETURN seq=8 nr=7 ret=0\n",
     );
     assert!(verify_serial_output(&extra_exit_return)
         .unwrap_err()
-        .contains("expected 39 syscall return lines"));
+        .contains("expected 53 syscall return lines"));
     let denied = VALID_LOG.replace(
         "ALPHEX_USER_SYSCALL seq=1 nr=2 cpl=3",
         "ALPHEX_SYSCALL_DENIED cpl=0",
@@ -1239,11 +1283,11 @@ fn serial_log_rejects_wrong_abi_returns() {
     assert!(verify_serial_output(&wrong_enosys)
         .unwrap_err()
         .contains("ret: -38"));
-    let wrong_pid2 = VALID_LOG.replace("seq=18 nr=6 ret=2", "seq=18 nr=6 ret=3");
+    let wrong_pid2 = VALID_LOG.replace("seq=23 nr=6 ret=2", "seq=23 nr=6 ret=3");
     assert!(verify_serial_output(&wrong_pid2)
         .unwrap_err()
         .contains("ret: 2"));
-    let wrong_p2_c = VALID_LOG.replace("seq=17 nr=2 ret=12", "seq=17 nr=2 ret=11");
+    let wrong_p2_c = VALID_LOG.replace("seq=22 nr=2 ret=12", "seq=22 nr=2 ret=11");
     assert!(verify_serial_output(&wrong_p2_c)
         .unwrap_err()
         .contains("ret: 12"));
@@ -1251,13 +1295,16 @@ fn serial_log_rejects_wrong_abi_returns() {
 
 #[test]
 fn serial_log_rejection_cases() {
-    assert!(verify_serial_output("").unwrap_err().contains("magic"));
-    let no_ok = "ALPHEX_BOOT magic=0x2badb002 mbi=0x10000\n";
-    assert!(verify_serial_output(no_ok)
+    assert!(verify_serial_output("")
+        .unwrap_err()
+        .contains("SYSCALL_MSR_OK"));
+    let msr = "ALPHEX_SYSCALL_MSR_OK lstar=0x100146\n";
+    let no_ok = format!("{msr}ALPHEX_BOOT magic=0x2badb002 mbi=0x10000\n");
+    assert!(verify_serial_output(&no_ok)
         .unwrap_err()
         .contains("BOOT_OK"));
-    let bad_magic = "ALPHEX_BOOT magic=0x2badb003 mbi=0x10000\nALPHEX_BOOT_OK\n";
-    assert!(verify_serial_output(bad_magic)
+    let bad_magic = format!("{msr}ALPHEX_BOOT magic=0x2badb003 mbi=0x10000\nALPHEX_BOOT_OK\n");
+    assert!(verify_serial_output(&bad_magic)
         .unwrap_err()
         .contains("expected"));
     let exception = "ALPHEX_BOOT magic=0x2badb002 mbi=0x10000\nALPHEX_EXCEPTION: #GP\n";
@@ -1272,8 +1319,8 @@ fn serial_log_rejection_cases() {
     assert!(verify_serial_output(bad).unwrap_err().contains("bad"));
     let malformed = "ALPHEX_BOOT magic=0xzzzz mbi=0x10000\nALPHEX_BOOT_OK\n";
     assert!(verify_serial_output(malformed).is_err());
-    let missing_mbi = "ALPHEX_BOOT magic=0x2badb002\nALPHEX_BOOT_OK\n";
-    assert!(verify_serial_output(missing_mbi)
+    let missing_mbi = format!("{msr}ALPHEX_BOOT magic=0x2badb002\nALPHEX_BOOT_OK\n");
+    assert!(verify_serial_output(&missing_mbi)
         .unwrap_err()
         .contains("mbi"));
     let malformed_wx = VALID_LOG.replace("active=1", "active=yes");
@@ -1348,8 +1395,8 @@ fn serial_log_rejects_invalid_m3_values_and_failure_lines() {
 }
 
 #[test]
-fn required_markers_cover_m8_contract() {
-    assert_eq!(REQUIRED_MARKERS.len(), 42);
+fn required_markers_cover_m9_contract() {
+    assert_eq!(REQUIRED_MARKERS.len(), 49);
     for marker in [
         "ALPHEX_POLICY_OK",
         "ALPHEX_POLICY_DENY",
@@ -1360,19 +1407,26 @@ fn required_markers_cover_m8_contract() {
         "ALPHEX_WAIT_OK",
         "ALPHEX_P2_FS_OK",
         "ALPHEX_P2_SPIN",
+        "ALPHEX_P2_TIMEOUT_OK",
         "ALPHEX_P2_WAIT_OK",
         "ALPHEX_P3_FS_OK",
         "ALPHEX_P3_SPIN",
+        "ALPHEX_SYSCALL_MSR_OK",
+        "ALPHEX_ACPI_OK",
+        "ALPHEX_ACPI_FAIL",
+        "ALPHEX_IPC_SEND",
+        "ALPHEX_IPC_RECV",
+        "ALPHEX_WAIT_TIMEOUT",
     ] {
         assert!(
             REQUIRED_MARKERS.contains(&marker),
-            "missing M8 marker {marker}"
+            "missing M9 marker {marker}"
         );
     }
     assert!(REQUIRED_MARKERS.contains(&"ALPHEX_ELF_PROCESS"));
     let report = inspect(&build(&Spec::default())).unwrap();
     assert!(report.is_ok(), "{}", report.render());
-    assert_eq!(report.markers_found.len(), 42);
+    assert_eq!(report.markers_found.len(), 49);
 }
 
 #[test]
@@ -1382,12 +1436,12 @@ fn serial_log_validates_m8_policy_and_ramfs_markers() {
         .unwrap_err()
         .contains("POLICY_OK"));
     for bad in [
-        "ALPHEX_POLICY_OK tasks=4 rules=24 max_user_pages=512",
-        "ALPHEX_POLICY_OK tasks=3 rules=23 max_user_pages=512",
-        "ALPHEX_POLICY_OK tasks=3 rules=24 max_user_pages=511",
+        "ALPHEX_POLICY_OK tasks=4 rules=36 max_user_pages=512",
+        "ALPHEX_POLICY_OK tasks=3 rules=35 max_user_pages=512",
+        "ALPHEX_POLICY_OK tasks=3 rules=36 max_user_pages=511",
     ] {
         let log = VALID_LOG.replace(
-            "ALPHEX_POLICY_OK tasks=3 rules=24 max_user_pages=512",
+            "ALPHEX_POLICY_OK tasks=3 rules=36 max_user_pages=512",
             bad,
         );
         assert!(verify_serial_output(&log)
@@ -1408,14 +1462,14 @@ fn serial_log_validates_m8_policy_and_ramfs_markers() {
             .contains("RAMFS_OK"));
     }
     let malformed_policy = VALID_LOG.replace(
-        "ALPHEX_POLICY_OK tasks=3 rules=24 max_user_pages=512",
-        "ALPHEX_POLICY_OK tasks=3 rules=24",
+        "ALPHEX_POLICY_OK tasks=3 rules=36 max_user_pages=512",
+        "ALPHEX_POLICY_OK tasks=3 rules=36",
     );
     assert!(verify_serial_output(&malformed_policy).is_err());
     let duplicate_policy = insert_before(
         VALID_LOG,
         "ALPHEX_SCHED_IDLE",
-        "ALPHEX_POLICY_OK tasks=3 rules=24 max_user_pages=512\n",
+        "ALPHEX_POLICY_OK tasks=3 rules=36 max_user_pages=512\n",
     );
     assert!(verify_serial_output(&duplicate_policy)
         .unwrap_err()
@@ -1436,8 +1490,8 @@ fn serial_log_validates_m8_policy_deny_records() {
         .unwrap_err()
         .contains("POLICY_DENY"));
     let wrong_nr = VALID_LOG.replace(
-        "ALPHEX_POLICY_DENY pid=3 nr=16",
-        "ALPHEX_POLICY_DENY pid=3 nr=17",
+        "ALPHEX_POLICY_DENY pid=2 nr=16",
+        "ALPHEX_POLICY_DENY pid=2 nr=17",
     );
     assert!(verify_serial_output(&wrong_nr)
         .unwrap_err()
@@ -1452,7 +1506,7 @@ fn serial_log_validates_m8_policy_deny_records() {
         .contains("POLICY_DENY"));
     let relocated_deny = insert_after(
         &without_line(VALID_LOG, "ALPHEX_POLICY_DENY pid=2 nr=16"),
-        "ALPHEX_USER_SYSCALL seq=28 nr=2 cpl=3",
+        "ALPHEX_USER_SYSCALL seq=33 nr=2 cpl=3",
         "ALPHEX_POLICY_DENY pid=2 nr=16\n",
     );
     assert!(verify_serial_output(&relocated_deny)
@@ -1576,7 +1630,7 @@ fn serial_log_validates_m8_frame_reclaim_and_wait_records() {
         .contains("WAIT_OK"));
     let relocated_wait = insert_after(
         &without_line(VALID_LOG, "ALPHEX_WAIT_OK waiter=2 child=3 status=0"),
-        "ALPHEX_SYSCALL_RETURN seq=38 nr=9 ret=0",
+        "ALPHEX_SYSCALL_RETURN seq=52 nr=9 ret=0",
         "ALPHEX_WAIT_OK waiter=2 child=3 status=0\n",
     );
     assert!(verify_serial_output(&relocated_wait)
@@ -1588,10 +1642,10 @@ fn serial_log_validates_m8_frame_reclaim_and_wait_records() {
 fn serial_log_validates_m8_preemption_pairs() {
     let without = without_preempt_pairs(VALID_LOG);
     for target in [
-        "ALPHEX_USER_SYSCALL seq=30 nr=3 cpl=3",
-        "ALPHEX_USER_SYSCALL seq=33 nr=4 cpl=3",
-        "ALPHEX_SCHED_SWITCH from=2 to=3 reason=wait",
-        "ALPHEX_USER_SYSCALL seq=39 nr=2 cpl=3",
+        "ALPHEX_USER_SYSCALL seq=33 nr=2 cpl=3",
+        "ALPHEX_USER_SYSCALL seq=38 nr=4 cpl=3",
+        "ALPHEX_USER_SYSCALL seq=49 nr=8 cpl=3",
+        "ALPHEX_USER_SYSCALL seq=50 nr=9 cpl=3",
     ] {
         let log = insert_before(&without, target, PREEMPT_PAIRS);
         let report = verify_serial_output(&log)
@@ -1600,13 +1654,13 @@ fn serial_log_validates_m8_preemption_pairs() {
     }
     let after_seq38_entry = insert_after(
         &without,
-        "ALPHEX_USER_SYSCALL seq=38 nr=9 cpl=3",
+        "ALPHEX_USER_SYSCALL seq=50 nr=9 cpl=3",
         PREEMPT_PAIRS,
     );
     assert!(verify_serial_output(&after_seq38_entry).is_ok());
     let extra_pairs = insert_before(
         &without,
-        "ALPHEX_USER_SYSCALL seq=39 nr=2 cpl=3",
+        "ALPHEX_USER_SYSCALL seq=50 nr=9 cpl=3",
         "ALPHEX_PREEMPT from=2 to=3\nALPHEX_CR3_SWITCH pid=3 cr3=0x159000\nALPHEX_PREEMPT from=3 to=2\nALPHEX_CR3_SWITCH pid=2 cr3=0x158000\nALPHEX_PREEMPT from=2 to=3\nALPHEX_CR3_SWITCH pid=3 cr3=0x159000\n",
     );
     let report = verify_serial_output(&extra_pairs).expect("three valid pairs accepted");
@@ -1659,7 +1713,7 @@ fn serial_log_rejects_m8_preemption_pair_errors() {
         .contains("lone ALPHEX_PREEMPT"));
     let no_reverse = insert_before(
         &without_preempt_pairs(VALID_LOG),
-        "ALPHEX_USER_SYSCALL seq=39 nr=2 cpl=3",
+        "ALPHEX_USER_SYSCALL seq=50 nr=9 cpl=3",
         "ALPHEX_PREEMPT from=2 to=3\nALPHEX_CR3_SWITCH pid=3 cr3=0x159000\nALPHEX_PREEMPT from=2 to=3\nALPHEX_CR3_SWITCH pid=3 cr3=0x159000\n",
     );
     assert!(verify_serial_output(&no_reverse)
@@ -1683,7 +1737,7 @@ fn serial_log_rejects_m8_preemption_placement_errors() {
     let without = without_preempt_pairs(VALID_LOG);
     let before_seq27 = insert_before(
         &without,
-        "ALPHEX_USER_SYSCALL seq=27 nr=16 cpl=3",
+        "ALPHEX_USER_SYSCALL seq=32 nr=16 cpl=3",
         PREEMPT_PAIRS,
     );
     assert!(verify_serial_output(&before_seq27)
@@ -1691,7 +1745,7 @@ fn serial_log_rejects_m8_preemption_placement_errors() {
         .contains("outside allowed"));
     let after_seq27_entry = insert_after(
         &without,
-        "ALPHEX_USER_SYSCALL seq=27 nr=16 cpl=3",
+        "ALPHEX_USER_SYSCALL seq=32 nr=16 cpl=3",
         PREEMPT_PAIRS,
     );
     assert!(verify_serial_output(&after_seq27_entry)
@@ -1699,7 +1753,7 @@ fn serial_log_rejects_m8_preemption_placement_errors() {
         .contains("outside allowed"));
     let after_seq39_entry = insert_after(
         &without,
-        "ALPHEX_USER_SYSCALL seq=39 nr=2 cpl=3",
+        "ALPHEX_USER_SYSCALL seq=52 nr=9 cpl=3",
         PREEMPT_PAIRS,
     );
     assert!(verify_serial_output(&after_seq39_entry)
@@ -1707,7 +1761,7 @@ fn serial_log_rejects_m8_preemption_placement_errors() {
         .contains("outside allowed"));
     let after_seq39_return = insert_after(
         &without,
-        "ALPHEX_SYSCALL_RETURN seq=39 nr=2 ret=15",
+        "ALPHEX_SYSCALL_RETURN seq=53 nr=2 ret=15",
         PREEMPT_PAIRS,
     );
     assert!(verify_serial_output(&after_seq39_return)
@@ -1715,7 +1769,7 @@ fn serial_log_rejects_m8_preemption_placement_errors() {
         .contains("outside allowed"));
     let lone_before_seq39 = insert_before(
         &without,
-        "ALPHEX_USER_SYSCALL seq=39 nr=2 cpl=3",
+        "ALPHEX_USER_SYSCALL seq=52 nr=9 cpl=3",
         "ALPHEX_PREEMPT from=2 to=3\n",
     );
     assert!(verify_serial_output(&lone_before_seq39)
@@ -1727,7 +1781,7 @@ fn serial_log_rejects_m8_preemption_placement_errors() {
 fn serial_log_trailing_whitespace_and_content_rules() {
     let trailing_empty = format!("{VALID_LOG}\n\n   \n\t\n");
     let report = verify_serial_output(&trailing_empty).expect("trailing empty lines are allowed");
-    assert_eq!(report.abi_syscalls, 42);
+    assert_eq!(report.abi_syscalls, 56);
     let trailing_text = format!("{VALID_LOG}\n\nboot chatter\n");
     assert!(verify_serial_output(&trailing_text)
         .unwrap_err()
@@ -1748,22 +1802,22 @@ fn serial_log_rejects_m8_extra_and_misordered_events() {
         .unwrap_err()
         .contains("mismatch"));
     let wrong_wait_return_nr = VALID_LOG.replace(
-        "ALPHEX_SYSCALL_RETURN seq=38 nr=9 ret=0",
-        "ALPHEX_SYSCALL_RETURN seq=38 nr=8 ret=0",
+        "ALPHEX_SYSCALL_RETURN seq=52 nr=9 ret=0",
+        "ALPHEX_SYSCALL_RETURN seq=52 nr=8 ret=0",
     );
     assert!(verify_serial_output(&wrong_wait_return_nr)
         .unwrap_err()
         .contains("mismatch"));
     let wrong_wait_return_ret = VALID_LOG.replace(
-        "ALPHEX_SYSCALL_RETURN seq=38 nr=9 ret=0",
-        "ALPHEX_SYSCALL_RETURN seq=38 nr=9 ret=1",
+        "ALPHEX_SYSCALL_RETURN seq=52 nr=9 ret=0",
+        "ALPHEX_SYSCALL_RETURN seq=52 nr=9 ret=1",
     );
     assert!(verify_serial_output(&wrong_wait_return_ret)
         .unwrap_err()
         .contains("mismatch"));
     let wrong_spin_ret = VALID_LOG.replace(
-        "ALPHEX_SYSCALL_RETURN seq=39 nr=2 ret=15",
-        "ALPHEX_SYSCALL_RETURN seq=39 nr=2 ret=14",
+        "ALPHEX_SYSCALL_RETURN seq=53 nr=2 ret=15",
+        "ALPHEX_SYSCALL_RETURN seq=53 nr=2 ret=14",
     );
     assert!(verify_serial_output(&wrong_spin_ret)
         .unwrap_err()
@@ -1788,10 +1842,10 @@ fn serial_log_rejects_m8_extra_and_misordered_events() {
     assert!(verify_serial_output(&missing_wait_switch)
         .unwrap_err()
         .contains("mismatch"));
-    let missing_seq39 = without_line(VALID_LOG, "ALPHEX_USER_SYSCALL seq=39 nr=2 cpl=3");
+    let missing_seq39 = without_line(VALID_LOG, "ALPHEX_USER_SYSCALL seq=53 nr=2 cpl=3");
     assert!(verify_serial_output(&missing_seq39)
         .unwrap_err()
-        .contains("expected 42 ring-3 ABI syscalls"));
+        .contains("expected 56 ring-3 ABI syscalls"));
     let swapped_reclaim_wait = VALID_LOG.replace(
         "ALPHEX_FRAME_RECLAIM pid=3 frames=22 free=22\nALPHEX_WAIT_OK waiter=2 child=3 status=0\n",
         "ALPHEX_WAIT_OK waiter=2 child=3 status=0\nALPHEX_FRAME_RECLAIM pid=3 frames=22 free=22\n",
@@ -1804,8 +1858,8 @@ fn serial_log_rejects_m8_extra_and_misordered_events() {
 #[test]
 fn serial_log_rejects_m8_malformed_and_unknown_lines() {
     let extra_policy_field = VALID_LOG.replace(
-        "ALPHEX_POLICY_OK tasks=3 rules=24 max_user_pages=512",
-        "ALPHEX_POLICY_OK tasks=3 rules=24 max_user_pages=512 extra=1",
+        "ALPHEX_POLICY_OK tasks=3 rules=36 max_user_pages=512",
+        "ALPHEX_POLICY_OK tasks=3 rules=36 max_user_pages=512 extra=1",
     );
     assert!(verify_serial_output(&extra_policy_field).is_err());
     let extra_memory_field = VALID_LOG.replace(
@@ -1880,4 +1934,102 @@ fn real_kernel_image_passes_static_checks() {
     assert_eq!(report.entry, 0x10_000c);
     assert!(report.symbol("alphex_pml4").is_some());
     assert!(report.symbol("alphex_boot64_entry").is_some());
+}
+
+#[test]
+fn serial_log_validates_m9_msr_acpi_ipc_and_timeout_records() {
+    let missing_msr = without_line(VALID_LOG, "ALPHEX_SYSCALL_MSR_OK lstar=0x100146");
+    assert!(verify_serial_output(&missing_msr)
+        .unwrap_err()
+        .contains("SYSCALL_MSR_OK"));
+    let zero_lstar = VALID_LOG.replace("lstar=0x100146", "lstar=0x0");
+    assert!(verify_serial_output(&zero_lstar)
+        .unwrap_err()
+        .contains("lstar must be non-zero"));
+    let duplicate_msr = insert_before(
+        VALID_LOG,
+        "ALPHEX_SCHED_IDLE",
+        "ALPHEX_SYSCALL_MSR_OK lstar=0x100146\n",
+    );
+    assert!(verify_serial_output(&duplicate_msr)
+        .unwrap_err()
+        .contains("expected 1 ALPHEX_SYSCALL_MSR_OK"));
+    let missing_acpi = without_prefix(VALID_LOG, "ALPHEX_ACPI_OK");
+    assert!(verify_serial_output(&missing_acpi)
+        .unwrap_err()
+        .contains("ALPHEX_ACPI_OK"));
+    let bad_rev = VALID_LOG.replace("ALPHEX_ACPI_OK rev=0", "ALPHEX_ACPI_OK rev=3");
+    assert!(verify_serial_output(&bad_rev)
+        .unwrap_err()
+        .contains("invalid ALPHEX_ACPI_OK"));
+    let zero_cpus = VALID_LOG.replace("cpus=1", "cpus=0");
+    assert!(verify_serial_output(&zero_cpus)
+        .unwrap_err()
+        .contains("invalid ALPHEX_ACPI_OK"));
+    let duplicate_acpi = insert_before(
+        VALID_LOG,
+        "ALPHEX_SCHED_IDLE",
+        "ALPHEX_ACPI_OK rev=0 tables=5 lapic=0xfee00000 cpus=1\n",
+    );
+    assert!(verify_serial_output(&duplicate_acpi)
+        .unwrap_err()
+        .contains("expected 1 ALPHEX_ACPI_OK"));
+    let missing_ipc_send = without_prefix(VALID_LOG, "ALPHEX_IPC_SEND");
+    assert!(verify_serial_output(&missing_ipc_send)
+        .unwrap_err()
+        .contains("IPC_SEND"));
+    let wrong_ipc_send = VALID_LOG.replace(
+        "ALPHEX_IPC_SEND from=2 to=3 len=14",
+        "ALPHEX_IPC_SEND from=2 to=3 len=13",
+    );
+    assert!(verify_serial_output(&wrong_ipc_send)
+        .unwrap_err()
+        .contains("IPC_SEND"));
+    let self_ipc_send = VALID_LOG.replace(
+        "ALPHEX_IPC_SEND from=2 to=3 len=14",
+        "ALPHEX_IPC_SEND from=2 to=2 len=14",
+    );
+    assert!(verify_serial_output(&self_ipc_send)
+        .unwrap_err()
+        .contains("invalid ALPHEX_IPC_SEND"));
+    let missing_ipc_recv = without_prefix(VALID_LOG, "ALPHEX_IPC_RECV");
+    assert!(verify_serial_output(&missing_ipc_recv)
+        .unwrap_err()
+        .contains("IPC_RECV"));
+    let wrong_ipc_recv = VALID_LOG.replace(
+        "ALPHEX_IPC_RECV by=3 from=2 len=14",
+        "ALPHEX_IPC_RECV by=3 from=2 len=13",
+    );
+    assert!(verify_serial_output(&wrong_ipc_recv)
+        .unwrap_err()
+        .contains("IPC_RECV"));
+    let missing_timeout = without_line(VALID_LOG, "ALPHEX_WAIT_TIMEOUT waiter=2 child=3");
+    assert!(verify_serial_output(&missing_timeout)
+        .unwrap_err()
+        .contains("WAIT_TIMEOUT"));
+    let wrong_timeout = VALID_LOG.replace(
+        "ALPHEX_WAIT_TIMEOUT waiter=2 child=3",
+        "ALPHEX_WAIT_TIMEOUT waiter=2 child=2",
+    );
+    assert!(verify_serial_output(&wrong_timeout)
+        .unwrap_err()
+        .contains("WAIT_TIMEOUT"));
+    let wrong_timeout_ret = VALID_LOG.replace(
+        "ALPHEX_SYSCALL_RETURN seq=50 nr=9 ret=-110",
+        "ALPHEX_SYSCALL_RETURN seq=50 nr=9 ret=-111",
+    );
+    assert!(verify_serial_output(&wrong_timeout_ret)
+        .unwrap_err()
+        .contains("ret: -110"));
+    let missing_timeout_switch = without_line(
+        VALID_LOG,
+        "ALPHEX_SCHED_SWITCH from=3 to=2 reason=timeout",
+    );
+    assert!(verify_serial_output(&missing_timeout_switch)
+        .unwrap_err()
+        .contains("mismatch"));
+    let missing_timeout_marker = without_line(VALID_LOG, "ALPHEX_P2_TIMEOUT_OK");
+    assert!(verify_serial_output(&missing_timeout_marker)
+        .unwrap_err()
+        .contains("mismatch"));
 }

@@ -60,7 +60,7 @@ fn main() -> ExitCode {
             Ok(log) => match verify_serial_output(&log) {
                 Ok(serial) => {
                     println!(
-                        "[PASS] serial-log: magic=0x{:08x} mbi=0x{:x} boot_ok={} regions={} usable_kib={} heap_kib={} reused={} timer_ticks={} breakpoint_recovered={} user_mode={} user_payload={} user_exit={} abi_syscalls={} elf_entry=0x{:x} elf_segments={} elf_bytes={} elf_payload={} process_exits={} elf_processes={} sched_switches={} cr3_switches={} wx_paging={} policy_denies={} preempt_switches={} frame_reclaims={} wait_ok={} kstack_loads={}",
+                        "[PASS] serial-log: magic=0x{:08x} mbi=0x{:x} boot_ok={} regions={} usable_kib={} heap_kib={} reused={} timer_ticks={} breakpoint_recovered={} user_mode={} user_payload={} user_exit={} abi_syscalls={} elf_entry=0x{:x} elf_segments={} elf_bytes={} elf_payload={} process_exits={} elf_processes={} sched_switches={} cr3_switches={} wx_paging={} policy_denies={} preempt_switches={} frame_reclaims={} wait_ok={} kstack_loads={} syscall_msr_lstar=0x{:x} acpi_ok={} acpi_tables={} acpi_cpus={} ipc_sends={} ipc_recvs={} wait_timeouts={}",
                         serial.reported_magic,
                         serial.reported_mbi,
                         serial.boot_ok,
@@ -87,7 +87,14 @@ fn main() -> ExitCode {
                         serial.preempt_switches,
                         serial.frame_reclaims,
                         serial.wait_ok,
-                        serial.kstack_loads
+                        serial.kstack_loads,
+                        serial.syscall_msr_lstar,
+                        serial.acpi_ok,
+                        serial.acpi_tables,
+                        serial.acpi_cpus,
+                        serial.ipc_sends,
+                        serial.ipc_recvs,
+                        serial.wait_timeouts
                     );
                 }
                 Err(message) => {

@@ -1,10 +1,12 @@
 #![no_std]
 #![no_main]
-//! Standalone ring-3 user ELF image for Alphex OS (Milestone M8).
+//! Standalone ring-3 user ELF image for Alphex OS (Milestone M8/M9).
 //!
-//! Becomes PID 2 and exercises the native Alphex ABI v1 (`int 0x80`):
+//! Becomes PID 2 and exercises the native Alphex ABI v1 (`int 0x80` plus the
+//! M9 `syscall` fast path for getpid):
 //! interleaved writes/yields, getpid, RAMFS open/write/open/stat/read/close,
-//! a policy-denied munmap, a pure-user busy spin, and waiting on PID 3.
+//! a policy-denied munmap, M9 IPC send and capability grant/revoke/query,
+//! a pure-user busy spin, a wait timeout expiry, and waiting on PID 3.
 //! Any unexpected syscall result exits with a distinct nonzero status so the
 //! serial-log verifier rejects the boot.
 
@@ -35,6 +37,33 @@ fn syscall6(nr: u64, a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64) -> i6
     result
 }
 
+/// Invokes the M9 `syscall` fast entry (getpid needs no arguments; the
+/// instruction clobbers RCX and R11).
+#[inline(always)]
+fn getpid_fast() -> i64 {
+    let number = 6i64;
+    let result: i64;
+    // SAFETY: `syscall` is enabled by the kernel's MSR setup (EFER.SCE,
+    // LSTAR, STAR, FMASK); no memory operands are used and the kernel
+    // preserves all user registers except RAX (result), RCX and R11.
+    unsafe {
+        asm!(
+            "syscall",
+            inlateout("rax") number => result,
+            in("rdi") 0u64,
+            in("rsi") 0u64,
+            in("rdx") 0u64,
+            in("r10") 0u64,
+            in("r8") 0u64,
+            in("r9") 0u64,
+            lateout("rcx") _,
+            lateout("r11") _,
+            options(nostack)
+        );
+    }
+    result
+}
+
 fn exit(code: u64) -> ! {
     let _ = syscall6(7, code, 0, 0, 0, 0, 0);
     loop {
@@ -51,6 +80,8 @@ const FS_DATA: &[u8] = b"ALPHEX_RAMFS_DATA\n";
 const FS_OK: &[u8] = b"ALPHEX_P2_FS_OK\n";
 const SPIN: &[u8] = b"ALPHEX_P2_SPIN\n";
 const WAIT_OK: &[u8] = b"ALPHEX_P2_WAIT_OK\n";
+const TIMEOUT_OK: &[u8] = b"ALPHEX_P2_TIMEOUT_OK\n";
+const IPC_DATA: &[u8] = b"ALPHEX_P2_IPC\n";
 const HELLO_PATH: &[u8] = b"/hello.txt";
 
 const P2_SPIN_ITERS: u64 = 4_000_000;
@@ -93,6 +124,24 @@ fn stat_fields_valid(bytes: &[u8; 32]) -> bool {
 /// Process entry point: exercise the full PID 2 M8 contract then exit(0).
 #[unsafe(no_mangle)]
 pub extern "C" fn _start() -> ! {
+    // M9: send one IPC message to PID 3 and query/grant/revoke/re-grant the
+    // boot IPC capability (handle 1; READ|WRITE|GRANT|REVOKE = 27) before
+    // PID 3 is scheduled, so its capability/IPC checks are deterministic.
+    if syscall6(10, 3, IPC_DATA.as_ptr() as u64, IPC_DATA.len() as u64, 0, 0, 0) != 0 {
+        exit(142);
+    }
+    if syscall6(14, 1, 0, 0, 0, 0, 0) != 27 {
+        exit(143);
+    }
+    if syscall6(12, 3, 1, 1, 0, 0, 0) != 2 {
+        exit(144);
+    }
+    if syscall6(13, 3, 2, 0, 0, 0, 0) != 0 {
+        exit(145);
+    }
+    if syscall6(12, 3, 1, 1, 0, 0, 0) != 2 {
+        exit(146);
+    }
     let written = syscall6(2, 1, MSG_A.as_ptr() as u64, MSG_A.len() as u64, 0, 0, 0);
     if written != MSG_A.len() as i64 {
         exit(121);
@@ -111,7 +160,7 @@ pub extern "C" fn _start() -> ! {
     if written != MSG_C.len() as i64 {
         exit(125);
     }
-    if syscall6(6, 0, 0, 0, 0, 0, 0) != 2 {
+    if getpid_fast() != 2 {
         exit(126);
     }
 
@@ -170,13 +219,29 @@ pub extern "C" fn _start() -> ! {
     if syscall6(8, 0, 0, 0, 0, 0, 0) != 0 {
         exit(139);
     }
-    // wait(pid=3, timeout_ms=1000) expects 0.
-    if syscall6(9, 3, 1000, 0, 0, 0, 0) != 0 {
-        exit(140);
+    // M9 timeout expiry: wait(pid=3, timeout_ms=1) must fail with ETIMEDOUT.
+    if syscall6(9, 3, 1, 0, 0, 0, 0) != -110 {
+        exit(147);
+    }
+    let written = syscall6(
+        2,
+        1,
+        TIMEOUT_OK.as_ptr() as u64,
+        TIMEOUT_OK.len() as u64,
+        0,
+        0,
+        0,
+    );
+    if written != TIMEOUT_OK.len() as i64 {
+        exit(148);
+    }
+    // wait(pid=3, timeout_ms=10000) blocks until PID 3 exits and reaps it.
+    if syscall6(9, 3, 10000, 0, 0, 0, 0) != 0 {
+        exit(149);
     }
     let written = syscall6(2, 1, WAIT_OK.as_ptr() as u64, WAIT_OK.len() as u64, 0, 0, 0);
     if written != WAIT_OK.len() as i64 {
-        exit(141);
+        exit(150);
     }
     exit(0);
 }

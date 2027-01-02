@@ -21,22 +21,27 @@
 //! - the hand-written long-mode transition instruction encodings between the
 //!   32-bit stub and `alphex_boot64_entry` (PAE, EFER.LME, CR0.PG, CR4 SSE
 //!   enable, far return);
-//! - the 42 boot log markers: the original 30 markers (including legacy
-//!   `ALPHEX_ELF_PROCESS`) plus the M8 additions `ALPHEX_POLICY_OK`,
+//! - the 49 boot log markers: the original 30 markers (including legacy
+//!   `ALPHEX_ELF_PROCESS`), the M8 additions `ALPHEX_POLICY_OK`,
 //!   `ALPHEX_POLICY_DENY`, `ALPHEX_RAMFS_OK`, `ALPHEX_KSTACK_LOAD`,
 //!   `ALPHEX_PREEMPT`, `ALPHEX_FRAME_RECLAIM`, `ALPHEX_WAIT_OK`,
 //!   `ALPHEX_P2_FS_OK`, `ALPHEX_P2_SPIN`, `ALPHEX_P2_WAIT_OK`,
-//!   `ALPHEX_P3_FS_OK`, and `ALPHEX_P3_SPIN` embedded in the image.
+//!   `ALPHEX_P3_FS_OK`, `ALPHEX_P3_SPIN`, and the M9 additions
+//!   `ALPHEX_SYSCALL_MSR_OK`, `ALPHEX_ACPI_OK`, `ALPHEX_ACPI_FAIL`,
+//!   `ALPHEX_IPC_SEND`, `ALPHEX_IPC_RECV`, `ALPHEX_WAIT_TIMEOUT`, and
+//!   `ALPHEX_P2_TIMEOUT_OK` embedded in the image.
 //!
 //! [`verify_serial_output`] validates a serial log produced by a boot (for
 //! example QEMU `-serial file:...`), checking the handoff magic reported by
-//! the kernel, `ALPHEX_BOOT_OK`, memory map, heap, policy, RAMFS, breakpoint
-//! recovery, and timer markers with their numeric fields, the deterministic
-//! M8 ring-3 ABI self-test across 42 syscalls, embedded ELF loads with W^X
-//! paging and CR3 switches, two-process cooperative scheduling between PID 2
-//! and PID 3, kernel-stack loads, policy denials, preemption pairs, frame
-//! reclaim, wait/exit records, and the absence of exception, panic,
-//! bad-magic, denied-syscall, or ELF-load-failure lines.
+//! the kernel, `ALPHEX_BOOT_OK`, memory map, heap, policy, RAMFS, ACPI,
+//! breakpoint recovery, and timer markers with their numeric fields, the
+//! deterministic M9 ring-3 ABI self-test across 56 syscalls (including the
+//! `syscall`/`sysret` MSR fast path, IPC and capability operations,
+//! anonymous mmap/munmap, and wait timeout expiry), embedded ELF loads with
+//! W^X paging and CR3 switches, two-process cooperative scheduling between
+//! PID 2 and PID 3, kernel-stack loads, policy denials, preemption pairs,
+//! frame reclaim, wait/timeout/exit records, and the absence of exception,
+//! panic, bad-magic, denied-syscall, or ELF-load-failure lines.
 //!
 //! ## Honest scope
 //!
@@ -102,16 +107,24 @@ pub const REQUIRED_MARKERS: &[&str] = &[
     "ALPHEX_WAIT_OK",
     "ALPHEX_P2_FS_OK",
     "ALPHEX_P2_SPIN",
+    "ALPHEX_P2_TIMEOUT_OK",
     "ALPHEX_P2_WAIT_OK",
     "ALPHEX_P3_FS_OK",
     "ALPHEX_P3_SPIN",
+    "ALPHEX_SYSCALL_MSR_OK",
+    "ALPHEX_ACPI_OK",
+    "ALPHEX_ACPI_FAIL",
+    "ALPHEX_IPC_SEND",
+    "ALPHEX_IPC_RECV",
+    "ALPHEX_WAIT_TIMEOUT",
 ];
 
-/// Ordered M8 ring-3 ABI v1 syscall trace: `(seq, nr, expected_return)`.
-/// Sequence 1..=8 is the built-in PID 1 self-test; sequence 9..=42 is the
-/// PID 2/PID 3 trace with policy, filesystem, preemption, wait, and exit
-/// coverage. Syscalls numbered 8, 40, and 42 have no return line; seq 38 has
-/// its return emitted later inside the seq 40 block.
+/// Ordered M9 ring-3 ABI v1 syscall trace: `(seq, nr, expected_return)`.
+/// Sequence 1..=8 is the built-in PID 1 self-test; sequence 9..=56 is the
+/// PID 2/PID 3 trace with IPC, capabilities, filesystem, policy denial,
+/// preemption, anonymous mmap/munmap, wait timeout expiry, wait completion,
+/// and exit coverage. Syscalls 8, 54, and 56 are exits and have no return
+/// line; seq 52's return is emitted later inside the seq 54 exit block.
 const EXPECTED_ABI_SYSCALLS: &[(u64, u64, Option<i64>)] = &[
     (1, 2, Some(17)),
     (2, 6, Some(1)),
@@ -121,40 +134,54 @@ const EXPECTED_ABI_SYSCALLS: &[(u64, u64, Option<i64>)] = &[
     (6, 2, Some(-22)),
     (7, 99, Some(-38)),
     (8, 7, None),
-    (9, 2, Some(12)),
-    (10, 8, Some(0)),
-    (11, 2, Some(12)),
-    (12, 8, Some(0)),
-    (13, 2, Some(12)),
-    (14, 8, Some(0)),
-    (15, 2, Some(12)),
-    (16, 8, Some(0)),
-    (17, 2, Some(12)),
-    (18, 6, Some(2)),
-    (19, 3, Some(3)),
-    (20, 2, Some(18)),
-    (21, 3, Some(4)),
-    (22, 5, Some(0)),
-    (23, 1, Some(18)),
-    (24, 4, Some(0)),
-    (25, 4, Some(0)),
-    (26, 2, Some(16)),
-    (27, 16, Some(-1)),
-    (28, 2, Some(12)),
-    (29, 6, Some(3)),
-    (30, 3, Some(3)),
-    (31, 2, Some(13)),
-    (32, 5, Some(0)),
-    (33, 4, Some(0)),
-    (34, 2, Some(16)),
-    (35, 16, Some(-1)),
-    (36, 2, Some(15)),
-    (37, 8, Some(0)),
-    (38, 9, Some(0)),
-    (39, 2, Some(15)),
-    (40, 7, None),
-    (41, 2, Some(18)),
-    (42, 7, None),
+    (9, 10, Some(0)),
+    (10, 14, Some(27)),
+    (11, 12, Some(2)),
+    (12, 13, Some(0)),
+    (13, 12, Some(2)),
+    (14, 2, Some(12)),
+    (15, 8, Some(0)),
+    (16, 2, Some(12)),
+    (17, 8, Some(0)),
+    (18, 2, Some(12)),
+    (19, 8, Some(0)),
+    (20, 2, Some(12)),
+    (21, 8, Some(0)),
+    (22, 2, Some(12)),
+    (23, 6, Some(2)),
+    (24, 3, Some(3)),
+    (25, 2, Some(18)),
+    (26, 3, Some(4)),
+    (27, 5, Some(0)),
+    (28, 1, Some(18)),
+    (29, 4, Some(0)),
+    (30, 4, Some(0)),
+    (31, 2, Some(16)),
+    (32, 16, Some(-1)),
+    (33, 2, Some(12)),
+    (34, 6, Some(3)),
+    (35, 3, Some(3)),
+    (36, 2, Some(13)),
+    (37, 5, Some(0)),
+    (38, 4, Some(0)),
+    (39, 2, Some(16)),
+    (40, 14, Some(1)),
+    (41, 14, Some(1)),
+    (42, 12, Some(-1)),
+    (43, 11, Some(14)),
+    (44, 11, Some(-11)),
+    (45, 15, Some(3_145_728)),
+    (46, 15, Some(-22)),
+    (47, 16, Some(0)),
+    (48, 2, Some(15)),
+    (49, 8, Some(0)),
+    (50, 9, Some(-110)),
+    (51, 2, Some(21)),
+    (52, 9, Some(0)),
+    (53, 2, Some(15)),
+    (54, 7, None),
+    (55, 2, Some(18)),
+    (56, 7, None),
 ];
 
 /// Expected output payload emitted by a write syscall, keyed by sequence number.
@@ -162,17 +189,18 @@ fn expected_payload(seq: u64) -> Option<&'static str> {
     match seq {
         1 => Some("ALPHEX_USER_MODE"),
         4 => Some("ALPHEX_USER_LOG ALPHEX_USER_DEBUG"),
-        9 => Some("ALPHEX_P2_A"),
-        11 => Some("ALPHEX_P3_A"),
-        13 => Some("ALPHEX_P2_B"),
-        15 => Some("ALPHEX_P3_B"),
-        17 => Some("ALPHEX_P2_C"),
-        26 => Some("ALPHEX_P2_FS_OK"),
-        28 => Some("ALPHEX_P3_C"),
-        34 => Some("ALPHEX_P3_FS_OK"),
-        36 => Some("ALPHEX_P2_SPIN"),
-        39 => Some("ALPHEX_P3_SPIN"),
-        41 => Some("ALPHEX_P2_WAIT_OK"),
+        14 => Some("ALPHEX_P2_A"),
+        16 => Some("ALPHEX_P3_A"),
+        18 => Some("ALPHEX_P2_B"),
+        20 => Some("ALPHEX_P3_B"),
+        22 => Some("ALPHEX_P2_C"),
+        31 => Some("ALPHEX_P2_FS_OK"),
+        33 => Some("ALPHEX_P3_C"),
+        39 => Some("ALPHEX_P3_FS_OK"),
+        48 => Some("ALPHEX_P2_SPIN"),
+        51 => Some("ALPHEX_P2_TIMEOUT_OK"),
+        53 => Some("ALPHEX_P3_SPIN"),
+        55 => Some("ALPHEX_P2_WAIT_OK"),
         _ => None,
     }
 }
@@ -349,7 +377,7 @@ pub struct SerialReport {
     pub user_mode_payload: bool,
     /// Exit code reported by `ALPHEX_USER_EXIT code=<n>`.
     pub user_exit_code: u64,
-    /// Number of ring-3 ABI syscall entry lines validated (M8 expected 42).
+    /// Number of ring-3 ABI syscall entry lines validated (M9 expected 56).
     pub abi_syscalls: u64,
     /// Entry point reported by the PID 2 `ALPHEX_ELF_LOAD entry=0x...` line.
     pub elf_entry: u64,
@@ -361,39 +389,60 @@ pub struct SerialReport {
     pub elf_payload: bool,
     /// Number of `ALPHEX_PROCESS_EXIT` records validated (expected 3).
     pub process_exits: u64,
-    /// Number of embedded ELF processes loaded (M8 expected 2).
+    /// Number of embedded ELF processes loaded (M9 expected 2).
     pub elf_processes: u64,
-    /// Number of scheduler switches observed (M8 expected 7: five yields,
-    /// one wait, and one exit).
+    /// Number of scheduler switches observed (M9 expected 9: five yields,
+    /// two waits, one timeout, and one exit).
     pub sched_switches: u64,
-    /// Number of CR3 switches accompanying scheduler switches (M8 expected 7;
-    /// the initial ELF_ENTER CR3 switch is validated separately, for 8 total
+    /// Number of CR3 switches accompanying scheduler switches (M9 expected 9;
+    /// the initial ELF_ENTER CR3 switch is validated separately, for 10 total
     /// non-preempt CR3 switch lines).
     pub cr3_switches: u64,
     /// Whether `ALPHEX_WX_PAGING active=1` was observed.
     pub wx_paging: bool,
-    /// Number of `ALPHEX_POLICY_DENY` records validated (M8 expected 2).
+    /// Number of `ALPHEX_POLICY_DENY` records validated (M9 expected 1).
     pub policy_denies: u64,
-    /// Number of validated preemption pairs (M8 requires at least 2, with
+    /// Number of validated preemption pairs (M9 requires at least 2, with
     /// both directions 2->3 and 3->2 represented).
     pub preempt_switches: u64,
-    /// Number of `ALPHEX_FRAME_RECLAIM` records validated (M8 expected 2).
+    /// Number of `ALPHEX_FRAME_RECLAIM` records validated (M9 expected 2).
     pub frame_reclaims: u64,
     /// Whether the `ALPHEX_WAIT_OK waiter=2 child=3 status=0` record was
-    /// observed before the seq 38 wait return.
+    /// observed before the seq 52 wait return.
     pub wait_ok: bool,
-    /// Number of `ALPHEX_KSTACK_LOAD` records validated (M8 expected 2).
+    /// Number of `ALPHEX_KSTACK_LOAD` records validated (M9 expected 2).
     pub kstack_loads: u64,
+    /// LSTAR value reported by `ALPHEX_SYSCALL_MSR_OK lstar=0x...`.
+    pub syscall_msr_lstar: u64,
+    /// Whether `ALPHEX_ACPI_OK` was observed with valid fields.
+    pub acpi_ok: bool,
+    /// Number of ACPI tables reported by `ALPHEX_ACPI_OK tables=...`.
+    pub acpi_tables: u64,
+    /// Number of enabled CPUs reported by `ALPHEX_ACPI_OK cpus=...`.
+    pub acpi_cpus: u64,
+    /// Number of `ALPHEX_IPC_SEND` records validated (M9 expected 1).
+    pub ipc_sends: u64,
+    /// Number of `ALPHEX_IPC_RECV` records validated (M9 expected 1).
+    pub ipc_recvs: u64,
+    /// Number of `ALPHEX_WAIT_TIMEOUT` records validated (M9 expected 1).
+    pub wait_timeouts: u64,
 }
 
-/// One recognized, ordered line of the deterministic M8 serial log contract.
+/// One recognized, ordered line of the deterministic M9 serial log contract.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum SerialEvent {
+    SyscallMsrOk { lstar: u64 },
     Boot { magic: u32, mbi: u64 },
     MemoryMap { regions: u64, usable_kib: u64 },
     HeapOk { heap_kib: u64, reused: u64 },
     PolicyOk { tasks: u64, rules: u64, max_user_pages: u64 },
     RamfsOk { files: u64, handles: u64 },
+    AcpiOk {
+        rev: u64,
+        tables: u64,
+        lapic: u64,
+        cpus: u64,
+    },
     BreakpointRecovered,
     TimerOk { ticks: u64 },
     BootOk,
@@ -417,8 +466,11 @@ enum SerialEvent {
     SchedSwitch { from: u64, to: u64, reason: &'static str },
     Preempt { from: u64, to: u64 },
     PolicyDeny { pid: u64, nr: u64 },
+    IpcSend { from: u64, to: u64, len: u64 },
+    IpcRecv { by: u64, from: u64, len: u64 },
     FrameReclaim { pid: u64, frames: u64, free: u64 },
     WaitOk { waiter: u64, child: u64, status: i64 },
+    WaitTimeout { waiter: u64, child: u64 },
     SchedIdle,
 }
 
@@ -1070,6 +1122,7 @@ const SERIAL_PAYLOADS: &[&str] = &[
     "ALPHEX_P3_C",
     "ALPHEX_P2_FS_OK",
     "ALPHEX_P2_SPIN",
+    "ALPHEX_P2_TIMEOUT_OK",
     "ALPHEX_P2_WAIT_OK",
     "ALPHEX_P3_FS_OK",
     "ALPHEX_P3_SPIN",
@@ -1081,6 +1134,14 @@ fn parse_serial_event(line: &str) -> Result<Option<SerialEvent>, String> {
     }
     let name = line.split_whitespace().next().unwrap_or("");
     match name {
+        "ALPHEX_SYSCALL_MSR_OK" => {
+            let fields = exact_fields(line, "ALPHEX_SYSCALL_MSR_OK", 1)?;
+            let lstar = field_hex(line, &fields, 0, "lstar=0x", "ALPHEX_SYSCALL_MSR_OK")?;
+            if lstar == 0 {
+                return Err(format!("ALPHEX_SYSCALL_MSR_OK lstar must be non-zero: {line}"));
+            }
+            Ok(Some(SerialEvent::SyscallMsrOk { lstar }))
+        }
         "ALPHEX_BOOT" => parse_boot_event(line).map(Some),
         "ALPHEX_MEMORY_MAP" => {
             let fields = exact_fields(line, "ALPHEX_MEMORY_MAP", 2)?;
@@ -1115,6 +1176,22 @@ fn parse_serial_event(line: &str) -> Result<Option<SerialEvent>, String> {
             Ok(Some(SerialEvent::RamfsOk {
                 files: field_u64(line, &fields, 0, "files=", "ALPHEX_RAMFS_OK")?,
                 handles: field_u64(line, &fields, 1, "handles=", "ALPHEX_RAMFS_OK")?,
+            }))
+        }
+        "ALPHEX_ACPI_OK" => {
+            let fields = exact_fields(line, "ALPHEX_ACPI_OK", 4)?;
+            let rev = field_u64(line, &fields, 0, "rev=", "ALPHEX_ACPI_OK")?;
+            let tables = field_u64(line, &fields, 1, "tables=", "ALPHEX_ACPI_OK")?;
+            let lapic = field_hex(line, &fields, 2, "lapic=0x", "ALPHEX_ACPI_OK")?;
+            let cpus = field_u64(line, &fields, 3, "cpus=", "ALPHEX_ACPI_OK")?;
+            if rev > 2 || tables == 0 || lapic == 0 || cpus == 0 {
+                return Err(format!("invalid ALPHEX_ACPI_OK values: {line}"));
+            }
+            Ok(Some(SerialEvent::AcpiOk {
+                rev,
+                tables,
+                lapic,
+                cpus,
             }))
         }
         "ALPHEX_BREAKPOINT_RECOVERED" if line == "ALPHEX_BREAKPOINT_RECOVERED" => {
@@ -1211,6 +1288,7 @@ fn parse_serial_event(line: &str) -> Result<Option<SerialEvent>, String> {
                 "yield" => "yield",
                 "wait" => "wait",
                 "exit" => "exit",
+                "timeout" => "timeout",
                 other => return Err(format!("invalid scheduler switch reason: {other}")),
             };
             Ok(Some(SerialEvent::SchedSwitch {
@@ -1249,6 +1327,33 @@ fn parse_serial_event(line: &str) -> Result<Option<SerialEvent>, String> {
                 status: field_i64(line, &fields, 2, "status=", "ALPHEX_WAIT_OK")?,
             }))
         }
+        "ALPHEX_WAIT_TIMEOUT" => {
+            let fields = exact_fields(line, "ALPHEX_WAIT_TIMEOUT", 2)?;
+            Ok(Some(SerialEvent::WaitTimeout {
+                waiter: field_u64(line, &fields, 0, "waiter=", "ALPHEX_WAIT_TIMEOUT")?,
+                child: field_u64(line, &fields, 1, "child=", "ALPHEX_WAIT_TIMEOUT")?,
+            }))
+        }
+        "ALPHEX_IPC_SEND" => {
+            let fields = exact_fields(line, "ALPHEX_IPC_SEND", 3)?;
+            let from = field_u64(line, &fields, 0, "from=", "ALPHEX_IPC_SEND")?;
+            let to = field_u64(line, &fields, 1, "to=", "ALPHEX_IPC_SEND")?;
+            let len = field_u64(line, &fields, 2, "len=", "ALPHEX_IPC_SEND")?;
+            if from == to || len == 0 || len > 64 {
+                return Err(format!("invalid ALPHEX_IPC_SEND values: {line}"));
+            }
+            Ok(Some(SerialEvent::IpcSend { from, to, len }))
+        }
+        "ALPHEX_IPC_RECV" => {
+            let fields = exact_fields(line, "ALPHEX_IPC_RECV", 3)?;
+            let by = field_u64(line, &fields, 0, "by=", "ALPHEX_IPC_RECV")?;
+            let from = field_u64(line, &fields, 1, "from=", "ALPHEX_IPC_RECV")?;
+            let len = field_u64(line, &fields, 2, "len=", "ALPHEX_IPC_RECV")?;
+            if by == from || len == 0 || len > 64 {
+                return Err(format!("invalid ALPHEX_IPC_RECV values: {line}"));
+            }
+            Ok(Some(SerialEvent::IpcRecv { by, from, len }))
+        }
         "ALPHEX_SCHED_IDLE" if line == "ALPHEX_SCHED_IDLE" => {
             Ok(Some(SerialEvent::SchedIdle))
         }
@@ -1258,7 +1363,7 @@ fn parse_serial_event(line: &str) -> Result<Option<SerialEvent>, String> {
         | "ALPHEX_SCHED_IDLE" => Err(format!("malformed {name} line: {line}")),
         _ => {
             if line.contains("ALPHEX_") {
-                Err(format!("unexpected ALPHEX line in M8 serial log: {line}"))
+                Err(format!("unexpected ALPHEX line in M9 serial log: {line}"))
             } else {
                 Ok(None)
             }
@@ -1268,24 +1373,29 @@ fn parse_serial_event(line: &str) -> Result<Option<SerialEvent>, String> {
 
 /// Verifies a serial boot log captured from the kernel.
 ///
-/// Validates the deterministic M8 contract in exact line order:
+/// Validates the deterministic M9 contract in exact line order:
 ///
-/// 1. `ALPHEX_BOOT magic=0x<hex> mbi=0x<hex>` reporting the Multiboot1 boot
-///    magic `0x2badb002`, followed by `ALPHEX_MEMORY_MAP`, `ALPHEX_HEAP_OK`,
-///    the exact `ALPHEX_POLICY_OK tasks=3 rules=24 max_user_pages=512` and
-///    `ALPHEX_RAMFS_OK files=0 handles=0` lines, `ALPHEX_BREAKPOINT_RECOVERED`,
+/// 1. `ALPHEX_SYSCALL_MSR_OK lstar=0x<hex>` (non-zero), followed by
+///    `ALPHEX_BOOT magic=0x<hex> mbi=0x<hex>` reporting the Multiboot1 boot
+///    magic `0x2badb002`, `ALPHEX_MEMORY_MAP`, `ALPHEX_HEAP_OK`, the exact
+///    `ALPHEX_POLICY_OK tasks=3 rules=36 max_user_pages=512` and
+///    `ALPHEX_RAMFS_OK files=0 handles=0` lines, `ALPHEX_ACPI_OK`
+///    (`rev<=2`, non-zero tables/lapic/cpus), `ALPHEX_BREAKPOINT_RECOVERED`,
 ///    `ALPHEX_TIMER_OK ticks=<n>` with `ticks >= 3`, `ALPHEX_BOOT_OK`, and
 ///    `ALPHEX_USER_ENTER`.
-/// 2. A 42-syscall trace (`seq=1..=42`) at `cpl=3` with the M8 expected
+/// 2. A 56-syscall trace (`seq=1..=56`) at `cpl=3` with the M9 expected
 ///    `(seq, nr, ret)` values, payloads, process exits in `1, 3, 2` order,
 ///    ELF loads and matching kernel-stack loads for PID 2 and PID 3, W^X
-///    paging, policy denials, frame reclaims, wait completion, scheduler
-///    switches for yields/waits/exit, and final `ALPHEX_SCHED_IDLE`.
+///    paging, IPC send/receive and capability operations, anonymous
+///    mmap/munmap results, the `ALPHEX_WAIT_TIMEOUT` expiry and deferred
+///    `ALPHEX_WAIT_OK` completion, frame reclaims, scheduler switches for
+///    yields/waits/timeout/exit, and final `ALPHEX_SCHED_IDLE`.
 /// 3. Preemption pairs (`ALPHEX_PREEMPT` immediately followed by a matching
-///    `ALPHEX_CR3_SWITCH`) may be interleaved only after the seq 27 deny
-///    block and before the seq 39 syscall entry; at least two pairs must
-///    appear with both `2->3` and `3->2` directions. They are validated and
-///    removed before the exact expected event sequence is compared.
+///    `ALPHEX_CR3_SWITCH`) may be interleaved only after the seq 32
+///    policy-denial return and before the seq 52 blocking wait entry; at
+///    least two pairs must appear with both `2->3` and `3->2` directions.
+///    They are validated and removed before the exact expected event
+///    sequence is compared.
 ///
 /// Rejects `ALPHEX_SYSCALL_DENIED`, `ALPHEX_ELF_LOAD_FAIL`,
 /// `ALPHEX_EXCEPTION`, `ALPHEX_KERNEL_PANIC`, and `ALPHEX_BOOT_BAD_MAGIC`
@@ -1331,6 +1441,22 @@ pub fn verify_serial_output(log: &str) -> Result<SerialReport, String> {
             events.push(event);
         }
     }
+
+    // M9 `syscall`/`sysret` MSR setup record (emitted first at boot).
+    let msr_events: Vec<u64> = events
+        .iter()
+        .filter_map(|event| match event {
+            SerialEvent::SyscallMsrOk { lstar } => Some(*lstar),
+            _ => None,
+        })
+        .collect();
+    if msr_events.len() != 1 {
+        return Err(format!(
+            "expected 1 ALPHEX_SYSCALL_MSR_OK record, saw {}",
+            msr_events.len()
+        ));
+    }
+    let syscall_msr_lstar = msr_events[0];
 
     // Boot and M3 header lines.
     let boot_events: Vec<(u32, u64)> = events
@@ -1408,9 +1534,9 @@ pub fn verify_serial_output(log: &str) -> Result<SerialReport, String> {
         return Err("missing ALPHEX_POLICY_OK marker".to_string());
     }
     let (policy_tasks, policy_rules, policy_max_user_pages) = policy_oks[0];
-    if (policy_tasks, policy_rules, policy_max_user_pages) != (3, 24, 512) {
+    if (policy_tasks, policy_rules, policy_max_user_pages) != (3, 36, 512) {
         return Err(format!(
-            "invalid ALPHEX_POLICY_OK values: tasks={policy_tasks} rules={policy_rules} max_user_pages={policy_max_user_pages} (expected tasks=3 rules=24 max_user_pages=512)"
+            "invalid ALPHEX_POLICY_OK values: tasks={policy_tasks} rules={policy_rules} max_user_pages={policy_max_user_pages} (expected tasks=3 rules=36 max_user_pages=512)"
         ));
     }
 
@@ -1430,6 +1556,26 @@ pub fn verify_serial_output(log: &str) -> Result<SerialReport, String> {
             "invalid ALPHEX_RAMFS_OK values: files={ramfs_files} handles={ramfs_handles} (expected files=0 handles=0)"
         ));
     }
+
+    let acpi_records: Vec<(u64, u64, u64, u64)> = events
+        .iter()
+        .filter_map(|event| match event {
+            SerialEvent::AcpiOk {
+                rev,
+                tables,
+                lapic,
+                cpus,
+            } => Some((*rev, *tables, *lapic, *cpus)),
+            _ => None,
+        })
+        .collect();
+    if acpi_records.len() != 1 {
+        return Err(format!(
+            "expected 1 ALPHEX_ACPI_OK record, saw {}",
+            acpi_records.len()
+        ));
+    }
+    let (acpi_rev, acpi_tables, acpi_lapic, acpi_cpus) = acpi_records[0];
 
     let breakpoint_recovered = events
         .iter()
@@ -1476,7 +1622,7 @@ pub fn verify_serial_output(log: &str) -> Result<SerialReport, String> {
         return Err("missing debug_log payload ALPHEX_USER_LOG ALPHEX_USER_DEBUG".to_string());
     }
 
-    // Syscall entry and return counts from the deterministic 42-call trace.
+    // Syscall entry and return counts from the deterministic 56-call trace.
     let syscall_count = events
         .iter()
         .filter(|event| matches!(event, SerialEvent::Syscall { .. }))
@@ -1673,9 +1819,9 @@ pub fn verify_serial_output(log: &str) -> Result<SerialReport, String> {
             _ => None,
         })
         .collect();
-    if policy_deny_records != vec![(2, 16), (3, 16)] {
+    if policy_deny_records != vec![(2, 16)] {
         return Err(format!(
-            "unexpected ALPHEX_POLICY_DENY records: {policy_deny_records:?} (expected [(2, 16), (3, 16)])"
+            "unexpected ALPHEX_POLICY_DENY records: {policy_deny_records:?} (expected [(2, 16)])"
         ));
     }
 
@@ -1711,24 +1857,64 @@ pub fn verify_serial_output(log: &str) -> Result<SerialReport, String> {
         ));
     }
 
-    // Locate the only region where preemption pairs may be interleaved:
-    // after the seq 27 return line and before the seq 39 entry line.
-    let seq27_return_end = events
+    // M9 IPC and wait-timeout records.
+    let ipc_send_records: Vec<(u64, u64, u64)> = events
         .iter()
-        .position(|event| matches!(event, SerialEvent::Syscall { seq: 27, .. }))
+        .filter_map(|event| match event {
+            SerialEvent::IpcSend { from, to, len } => Some((*from, *to, *len)),
+            _ => None,
+        })
+        .collect();
+    if ipc_send_records != vec![(2, 3, 14)] {
+        return Err(format!(
+            "unexpected ALPHEX_IPC_SEND records: {ipc_send_records:?} (expected [(2, 3, 14)])"
+        ));
+    }
+    let ipc_recv_records: Vec<(u64, u64, u64)> = events
+        .iter()
+        .filter_map(|event| match event {
+            SerialEvent::IpcRecv { by, from, len } => Some((*by, *from, *len)),
+            _ => None,
+        })
+        .collect();
+    if ipc_recv_records != vec![(3, 2, 14)] {
+        return Err(format!(
+            "unexpected ALPHEX_IPC_RECV records: {ipc_recv_records:?} (expected [(3, 2, 14)])"
+        ));
+    }
+    let wait_timeout_records: Vec<(u64, u64)> = events
+        .iter()
+        .filter_map(|event| match event {
+            SerialEvent::WaitTimeout { waiter, child } => Some((*waiter, *child)),
+            _ => None,
+        })
+        .collect();
+    if wait_timeout_records != vec![(2, 3)] {
+        return Err(format!(
+            "unexpected ALPHEX_WAIT_TIMEOUT records: {wait_timeout_records:?} (expected [(2, 3)])"
+        ));
+    }
+
+    // Locate the only region where preemption pairs may be interleaved:
+    // after the seq 32 policy-denial return (which arms timer preemption)
+    // and before the seq 52 blocking wait entry (after which only one
+    // process remains runnable).
+    let seq32_return_end = events
+        .iter()
+        .position(|event| matches!(event, SerialEvent::Syscall { seq: 32, .. }))
         .and_then(|idx| {
             events[idx + 1..]
                 .iter()
-                .position(|event| matches!(event, SerialEvent::Return { seq: 27, .. }))
+                .position(|event| matches!(event, SerialEvent::Return { seq: 32, .. }))
                 .map(|relative| idx + 1 + relative + 1)
         });
-    let seq39_start = seq27_return_end.and_then(|start| {
+    let seq52_start = seq32_return_end.and_then(|start| {
         events[start..]
             .iter()
-            .position(|event| matches!(event, SerialEvent::Syscall { seq: 39, .. }))
+            .position(|event| matches!(event, SerialEvent::Syscall { seq: 52, .. }))
             .map(|relative| start + relative)
     });
-    let preempt_region = match (seq27_return_end, seq39_start) {
+    let preempt_region = match (seq32_return_end, seq52_start) {
         (Some(start), Some(end)) if start <= end => Some((start, end)),
         _ => None,
     };
@@ -1738,7 +1924,7 @@ pub fn verify_serial_output(log: &str) -> Result<SerialReport, String> {
             && !preempt_region.is_some_and(|(start, end)| index >= start && index < end)
         {
             return Err(format!(
-                "ALPHEX_PREEMPT pair outside allowed post-seq27/pre-seq39 region at event {}",
+                "ALPHEX_PREEMPT pair outside allowed post-seq32/pre-seq52 region at event {}",
                 index + 1
             ));
         }
@@ -1811,8 +1997,11 @@ pub fn verify_serial_output(log: &str) -> Result<SerialReport, String> {
         ));
     }
 
-    // Build the exact ordered M8 event contract and compare it against the log.
+    // Build the exact ordered M9 event contract and compare it against the log.
     let mut expected = Vec::new();
+    expected.push(SerialEvent::SyscallMsrOk {
+        lstar: syscall_msr_lstar,
+    });
     expected.push(SerialEvent::Boot {
         magic: MULTIBOOT_BOOT_MAGIC,
         mbi,
@@ -1827,12 +2016,18 @@ pub fn verify_serial_output(log: &str) -> Result<SerialReport, String> {
     });
     expected.push(SerialEvent::PolicyOk {
         tasks: 3,
-        rules: 24,
+        rules: 36,
         max_user_pages: 512,
     });
     expected.push(SerialEvent::RamfsOk {
         files: 0,
         handles: 0,
+    });
+    expected.push(SerialEvent::AcpiOk {
+        rev: acpi_rev,
+        tables: acpi_tables,
+        lapic: acpi_lapic,
+        cpus: acpi_cpus,
     });
     expected.push(SerialEvent::BreakpointRecovered);
     expected.push(SerialEvent::TimerOk {
@@ -1846,11 +2041,55 @@ pub fn verify_serial_output(log: &str) -> Result<SerialReport, String> {
             expected.push(SerialEvent::Payload(payload));
         }
         match seq {
-            27 => expected.push(SerialEvent::PolicyDeny { pid: 2, nr: 16 }),
-            35 => expected.push(SerialEvent::PolicyDeny { pid: 3, nr: 16 }),
+            9 => expected.push(SerialEvent::IpcSend {
+                from: 2,
+                to: 3,
+                len: 14,
+            }),
+            32 => expected.push(SerialEvent::PolicyDeny { pid: 2, nr: 16 }),
+            43 => expected.push(SerialEvent::IpcRecv {
+                by: 3,
+                from: 2,
+                len: 14,
+            }),
+            50 => {
+                expected.push(SerialEvent::SchedSwitch {
+                    from: 2,
+                    to: 3,
+                    reason: "wait",
+                });
+                expected.push(SerialEvent::Cr3Switch {
+                    pid: 3,
+                    cr3: cr3_pid3,
+                });
+                expected.push(SerialEvent::SchedSwitch {
+                    from: 3,
+                    to: 2,
+                    reason: "timeout",
+                });
+                expected.push(SerialEvent::Cr3Switch {
+                    pid: 2,
+                    cr3: cr3_pid2,
+                });
+                expected.push(SerialEvent::WaitTimeout {
+                    waiter: 2,
+                    child: 3,
+                });
+            }
+            52 => {
+                expected.push(SerialEvent::SchedSwitch {
+                    from: 2,
+                    to: 3,
+                    reason: "wait",
+                });
+                expected.push(SerialEvent::Cr3Switch {
+                    pid: 3,
+                    cr3: cr3_pid3,
+                });
+            }
             _ => {}
         }
-        if seq != 38 {
+        if seq != 52 {
             if let Some(ret) = expected_ret {
                 expected.push(SerialEvent::Return { seq, nr, ret });
             }
@@ -1888,7 +2127,7 @@ pub fn verify_serial_output(log: &str) -> Result<SerialReport, String> {
                     cr3: cr3_pid2,
                 });
             }
-            10 | 14 | 37 => {
+            15 | 19 | 49 => {
                 expected.push(SerialEvent::SchedSwitch {
                     from: 2,
                     to: 3,
@@ -1899,7 +2138,7 @@ pub fn verify_serial_output(log: &str) -> Result<SerialReport, String> {
                     cr3: cr3_pid3,
                 });
             }
-            12 | 16 => {
+            17 | 21 => {
                 expected.push(SerialEvent::SchedSwitch {
                     from: 3,
                     to: 2,
@@ -1910,18 +2149,7 @@ pub fn verify_serial_output(log: &str) -> Result<SerialReport, String> {
                     cr3: cr3_pid2,
                 });
             }
-            38 => {
-                expected.push(SerialEvent::SchedSwitch {
-                    from: 2,
-                    to: 3,
-                    reason: "wait",
-                });
-                expected.push(SerialEvent::Cr3Switch {
-                    pid: 3,
-                    cr3: cr3_pid3,
-                });
-            }
-            40 => {
+            54 => {
                 expected.push(SerialEvent::ProcessExit { pid: 3, code: 0 });
                 expected.push(SerialEvent::UserExit { code: 0 });
                 expected.push(SerialEvent::SchedSwitch {
@@ -1944,12 +2172,12 @@ pub fn verify_serial_output(log: &str) -> Result<SerialReport, String> {
                     status: 0,
                 });
                 expected.push(SerialEvent::Return {
-                    seq: 38,
+                    seq: 52,
                     nr: 9,
                     ret: 0,
                 });
             }
-            42 => {
+            56 => {
                 expected.push(SerialEvent::ProcessExit { pid: 2, code: 0 });
                 expected.push(SerialEvent::UserExit { code: 0 });
                 expected.push(SerialEvent::FrameReclaim {
@@ -1967,13 +2195,13 @@ pub fn verify_serial_output(log: &str) -> Result<SerialReport, String> {
         for (index, (saw, want)) in events.iter().zip(expected.iter()).enumerate() {
             if saw != want {
                 return Err(format!(
-                    "M8 serial trace mismatch at event {}: expected {want:?}, saw {saw:?}",
+                    "M9 serial trace mismatch at event {}: expected {want:?}, saw {saw:?}",
                     index + 1
                 ));
             }
         }
         return Err(format!(
-            "M8 serial trace length mismatch: expected {} events, saw {}",
+            "M9 serial trace length mismatch: expected {} events, saw {}",
             expected.len(),
             events.len()
         ));
@@ -1999,9 +2227,9 @@ pub fn verify_serial_output(log: &str) -> Result<SerialReport, String> {
         .iter()
         .filter(|event| matches!(event, SerialEvent::Cr3Switch { .. }))
         .count() as u64;
-    if non_preempt_cr3_switches != 8 {
+    if non_preempt_cr3_switches != 10 {
         return Err(format!(
-            "expected 8 non-preempt CR3 switch lines, saw {non_preempt_cr3_switches}"
+            "expected 10 non-preempt CR3 switch lines, saw {non_preempt_cr3_switches}"
         ));
     }
     let elf_payload = events.iter().any(|event| {
@@ -2013,6 +2241,7 @@ pub fn verify_serial_output(log: &str) -> Result<SerialReport, String> {
                     | "ALPHEX_P2_C"
                     | "ALPHEX_P2_FS_OK"
                     | "ALPHEX_P2_SPIN"
+                    | "ALPHEX_P2_TIMEOUT_OK"
                     | "ALPHEX_P2_WAIT_OK"
                     | "ALPHEX_P3_A"
                     | "ALPHEX_P3_B"
@@ -2051,5 +2280,12 @@ pub fn verify_serial_output(log: &str) -> Result<SerialReport, String> {
         frame_reclaims: frame_reclaim_records.len() as u64,
         wait_ok: wait_ok_records == vec![(2, 3, 0)],
         kstack_loads: kstack_records.len() as u64,
+        syscall_msr_lstar,
+        acpi_ok: true,
+        acpi_tables,
+        acpi_cpus,
+        ipc_sends: ipc_send_records.len() as u64,
+        ipc_recvs: ipc_recv_records.len() as u64,
+        wait_timeouts: wait_timeout_records.len() as u64,
     })
 }

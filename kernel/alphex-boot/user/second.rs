@@ -1,10 +1,11 @@
 #![no_std]
 #![no_main]
-//! Standalone ring-3 user ELF image for Alphex OS (Milestone M8).
+//! Standalone ring-3 user ELF image for Alphex OS (Milestone M8/M9).
 //!
-//! Becomes PID 3 and exercises the native Alphex ABI v1 (`int 0x80`):
-//! interleaved writes/yields, getpid, RAMFS open/write/stat/close, a
-//! policy-denied munmap, and a pure-user busy spin. Any unexpected syscall
+//! Becomes PID 3 and exercises the native Alphex ABI v1 (`int 0x80` plus the
+//! M9 `syscall` fast path for getpid): interleaved writes/yields, getpid,
+//! RAMFS open/write/stat/close, M9 capability query/delegation denial, IPC
+//! receive, anonymous mmap/W^X rejection/munmap, and a pure-user busy spin. Any unexpected syscall
 //! result exits with a distinct nonzero status so the serial-log verifier
 //! rejects the boot.
 
@@ -35,6 +36,33 @@ fn syscall6(nr: u64, a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64) -> i6
     result
 }
 
+/// Invokes the M9 `syscall` fast entry (getpid needs no arguments; the
+/// instruction clobbers RCX and R11).
+#[inline(always)]
+fn getpid_fast() -> i64 {
+    let number = 6i64;
+    let result: i64;
+    // SAFETY: `syscall` is enabled by the kernel's MSR setup (EFER.SCE,
+    // LSTAR, STAR, FMASK); no memory operands are used and the kernel
+    // preserves all user registers except RAX (result), RCX and R11.
+    unsafe {
+        asm!(
+            "syscall",
+            inlateout("rax") number => result,
+            in("rdi") 0u64,
+            in("rsi") 0u64,
+            in("rdx") 0u64,
+            in("r10") 0u64,
+            in("r8") 0u64,
+            in("r9") 0u64,
+            lateout("rcx") _,
+            lateout("r11") _,
+            options(nostack)
+        );
+    }
+    result
+}
+
 fn exit(code: u64) -> ! {
     let _ = syscall6(7, code, 0, 0, 0, 0, 0);
     loop {
@@ -50,6 +78,7 @@ const MSG_C: &[u8] = b"ALPHEX_P3_C\n";
 const FS_DATA: &[u8] = b"ALPHEX_P3_FS\n";
 const FS_OK: &[u8] = b"ALPHEX_P3_FS_OK\n";
 const SPIN: &[u8] = b"ALPHEX_P3_SPIN\n";
+const IPC_EXPECT: &[u8] = b"ALPHEX_P2_IPC\n";
 const P3_PATH: &[u8] = b"/p3.txt";
 
 const P3_SPIN_ITERS: u64 = 16_000_000;
@@ -110,7 +139,7 @@ pub extern "C" fn _start() -> ! {
     if written != MSG_C.len() as i64 {
         exit(135);
     }
-    if syscall6(6, 0, 0, 0, 0, 0, 0) != 3 {
+    if getpid_fast() != 3 {
         exit(136);
     }
 
@@ -139,9 +168,68 @@ pub extern "C" fn _start() -> ! {
         exit(142);
     }
 
-    // Policy denial: munmap of the text page must fail with -1.
-    if syscall6(16, 0x200000, 4096, 0, 0, 0, 0) != -1 {
+    // M9: capability queries (handle 1 initially READ=1; handle 2 was
+    // granted and revoked/re-granted READ by PID 2). PID 3 lacks GRANT, so
+    // its attempt to delegate the capability must fail with EPERM.
+    if syscall6(14, 1, 0, 0, 0, 0, 0) != 1 {
         exit(143);
+    }
+    if syscall6(14, 2, 0, 0, 0, 0, 0) != 1 {
+        exit(144);
+    }
+    if syscall6(12, 2, 1, 1, 0, 0, 0) != -1 {
+        exit(145);
+    }
+
+    // Receive the queued IPC message from PID 2, then confirm the mailbox is
+    // empty (EAGAIN).
+    let mut ipc_buf = [0u8; 32];
+    let got = syscall6(11, 2, ipc_buf.as_mut_ptr() as u64, 32, 0, 0, 0);
+    if got != IPC_EXPECT.len() as i64 {
+        exit(146);
+    }
+    if &ipc_buf[..IPC_EXPECT.len()] != IPC_EXPECT {
+        exit(147);
+    }
+    if syscall6(11, 2, ipc_buf.as_mut_ptr() as u64, 32, 0, 0, 0) != -11 {
+        exit(148);
+    }
+
+    // M9: eager anonymous mmap (READ|WRITE, PRIVATE|ANONYMOUS = 9) returns a
+    // zero-filled page at MMAP_BASE (0x300000); W^X (prot 7) is rejected;
+    // munmap releases the page.
+    let map = syscall6(15, 0, 4096, 3, 9, 0, 0);
+    if map != 0x300000 {
+        exit(149);
+    }
+    let page = map as *const u8;
+    let mut index = 0usize;
+    while index < 4096 {
+        // SAFETY: the kernel just mapped the page user-readable/writable at
+        // `map`; single-threaded user code.
+        let byte = unsafe { *page.add(index) };
+        if byte != 0 {
+            exit(150);
+        }
+        index += 1;
+    }
+    let page = map as *mut u8;
+    // SAFETY: same mapping, now user-writable; write a pattern in-place.
+    unsafe {
+        *page.add(0) = 0x5A;
+        *page.add(4095) = 0xA5;
+    }
+    // SAFETY: read back the two bytes just written in the mapped page.
+    unsafe {
+        if *page.add(0) != 0x5A || *page.add(4095) != 0xA5 {
+            exit(151);
+        }
+    }
+    if syscall6(15, 0, 4096, 7, 9, 0, 0) != -22 {
+        exit(152);
+    }
+    if syscall6(16, 0x300000, 4096, 0, 0, 0, 0) != 0 {
+        exit(153);
     }
 
     busy_spin(P3_SPIN_ITERS);

@@ -76,8 +76,8 @@ pub const MAX_LINE_BYTES: usize = 256;
 pub const BOOT_KERNEL_POLICY: &str = "\
 policy kernel-v1
 task 1 allow 2,6,7,8,17,18
-task 2 allow 1,2,3,4,5,6,7,8,9
-task 3 allow 1,2,3,4,5,6,7,8,9
+task 2 allow 1,2,3,4,5,6,7,8,9,10,11,12,13,14
+task 3 allow 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16
 max_user_pages 512
 ";
 
@@ -824,7 +824,7 @@ task 2 allow 8\r
     fn boot_kernel_policy_parses_with_expected_counts() {
         let policy = KernelPolicy::parse(BOOT_KERNEL_POLICY).expect("boot policy parses");
         assert_eq!(policy.task_count(), 3);
-        assert_eq!(policy.rule_count(), 24);
+        assert_eq!(policy.rule_count(), 36);
         assert_eq!(policy.max_user_pages(), 512);
     }
 
@@ -848,19 +848,34 @@ task 2 allow 8\r
     #[test]
     fn boot_kernel_policy_authorizes_pid2_and_pid3_range() {
         let policy = KernelPolicy::parse(BOOT_KERNEL_POLICY).expect("boot policy parses");
-        for pid in [2u32, 3u32] {
-            for syscall in [1, 2, 3, 4, 5, 6, 7, 8, 9] {
-                assert!(
-                    policy.authorize_syscall(pid, syscall),
-                    "pid {pid} should allow syscall {syscall}"
-                );
-            }
-            for syscall in [16, 17, 18, 99] {
-                assert!(
-                    !policy.authorize_syscall(pid, syscall),
-                    "pid {pid} should deny syscall {syscall}"
-                );
-            }
+        // PID 2: read/write/open/close/stat/getpid/exit/yield/wait plus the
+        // IPC and capability syscalls; mmap/munmap stay denied (its `munmap`
+        // denial arms the timer preemption test).
+        for syscall in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14] {
+            assert!(
+                policy.authorize_syscall(2, syscall),
+                "pid 2 should allow syscall {syscall}"
+            );
+        }
+        for syscall in [15, 16, 17, 18, 99] {
+            assert!(
+                !policy.authorize_syscall(2, syscall),
+                "pid 2 should deny syscall {syscall}"
+            );
+        }
+        // PID 3: everything PID 2 has plus mmap/munmap; clock/debug_log stay
+        // denied (its `debug_log` call is the policy-denial test).
+        for syscall in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16] {
+            assert!(
+                policy.authorize_syscall(3, syscall),
+                "pid 3 should allow syscall {syscall}"
+            );
+        }
+        for syscall in [17, 18, 99] {
+            assert!(
+                !policy.authorize_syscall(3, syscall),
+                "pid 3 should deny syscall {syscall}"
+            );
         }
     }
 

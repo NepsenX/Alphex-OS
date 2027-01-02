@@ -1,25 +1,34 @@
 # alphex-platform
 
 Host-tested, allocation-free, `#![forbid(unsafe_code)]` models of firmware and
-platform data structures for future Alphex OS bring-up work. The crate is
+platform data structures for Alphex OS bring-up work. The crate is
 `#![cfg_attr(not(test), no_std)]` and has no dependencies.
 
 ## Important scope statement
 
-**These are models only. Nothing in this crate is linked into the Alphex boot
-kernel, and it does not enable any hardware support.**
+**Only the ACPI parser is linked into the M9 Alphex boot kernel (boot-time
+table discovery/validation, fail-closed); the other modules remain models and
+no hardware is programmed by this crate.**
 
 - The current Alphex kernel boots through **Multiboot1/BIOS** (GRUB2) and has
   **no UEFI handoff** and no UEFI memory-map handoff.
-- **ACPI, UEFI, APIC, SMP and virtio are not enabled** in the boot kernel by
-  this crate.
+- **ACPI** RSDP/RSDT/XSDT/MADT are parsed at boot in the M9 kernel
+  (`ALPHEX_ACPI_OK rev=... tables=... lapic=... cpus=...`), but the result is
+  diagnostic only: the kernel still uses the 8259 PIC/PIT and does not
+  program the IOAPIC/LAPIC.
+- **UEFI, APIC, SMP and virtio are not enabled** in the boot kernel by this
+  crate.
 - There is no MMIO, port I/O, MSR access, DMA, page-table manipulation,
   interrupt delivery, IPI send, device status/feature negotiation, or actual
   virtqueue device I/O.
 - All parsers and helpers operate on caller-provided byte slices and plain
-  integer values. They are deterministic and host-testable.
-- The crate is intentionally not added to the workspace `Cargo.toml` or wired
-  into any other crate; it was compiled directly with `rustc`.
+  integer values. They are deterministic and host-testable. The boot kernel
+  performs the physical-memory reads through its identity map and calls the
+  safe parsers.
+- The crate is a workspace member and is compiled directly with `rustc`
+  (as a host-test crate and as a `no_std` rlib linked into the kernel build);
+  the full Cargo workspace build is not exercised offline in this
+  environment.
 
 ## Modules
 

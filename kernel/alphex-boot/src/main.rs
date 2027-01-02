@@ -1,6 +1,6 @@
 #![no_std]
 #![no_main]
-//! Minimal Multiboot1 x86_64 bring-up kernel for Alphex OS (Milestone M8).
+//! Minimal Multiboot1 x86_64 bring-up kernel for Alphex OS (Milestone M9).
 //!
 //! Implemented:
 //! - Multiboot1 header at the start of `.text` (magic within first 8 KiB)
@@ -17,9 +17,10 @@
 //!     RDI/RSI
 //! - 16 KiB bootstrap stack in `.bss`
 //! - COM1 serial initialization and polling output (`0x3F8`)
-//! - 7-entry x86_64 GDT with kernel/user descriptors and a 64-bit TSS, plus
-//!   static 256-entry IDT with gates for #DE, #BP, #UD, #DF, #GP, #PF, IRQ
-//!   vectors 32..47 and DPL=3 `int 0x80`
+//! - 7-entry x86_64 GDT (null, kernel code `0x08`, kernel data `0x10`,
+//!   user data index 3/selector `0x1B`, user code index 4/selector `0x23`,
+//!   and a 64-bit TSS at `0x28`), plus a static 256-entry IDT with gates for
+//!   #DE, #BP, #UD, #DF, #GP, #PF, IRQ vectors 32..47 and DPL=3 `int 0x80`
 //! - Multiboot1 info validation and memory-map parsing with bounds checks
 //!   (falls back to `mem_upper` when the mmap is absent or malformed)
 //! - a 256 KiB static kernel heap in `.bss` implementing `GlobalAlloc`
@@ -45,7 +46,7 @@
 //!   error codes, and runs a self-checking ring-3 ABI conformance program
 //!   (`ALPHEX_USER_MODE`, `getpid`, `clock`, `debug_log`, fault/invalid/
 //!   unknown error checks, then `ALPHEX_PROCESS_EXIT pid=1 code=0`)
-//! - M6 embedded real user ELF loading (retained in M7): after PID 1 exits 0,
+//! - M6 embedded real user ELF loading (retained): after PID 1 exits 0,
 //!   the kernel parses embedded static `ET_EXEC` x86-64 ELF64 images with
 //!   `alphex_kernel::elf::parse_elf64` and validates non-dynamic type, segment
 //!   bounds below the reserved 64 KiB stack region, alignment, non-overlap,
@@ -66,13 +67,11 @@
 //!   `ALPHEX_ELF_ENTER pid=2`, switches CR3, and runs both ELFs cooperatively:
 //!   `yield` (ABI nr 8) round-robins 2<->3 with `ALPHEX_SCHED_SWITCH` and
 //!   `ALPHEX_CR3_SWITCH` records, `exit` switches to the next ready process or
-//!   logs `ALPHEX_SCHED_IDLE` and halts. The user programs write
-//!   `ALPHEX_P2_A/B/C` and `ALPHEX_P3_A/B/C`, verify `getpid()` 2/3, and exit
-//!   0.
+//!   logs `ALPHEX_SCHED_IDLE` and halts.
 //! - M8 kernel policy, RAMFS, wait/reclaim, per-process stacks, and timer
 //!   preemption:
 //!   - `alphex_kernel_core::policy::KernelPolicy` parses `BOOT_KERNEL_POLICY`
-//!     during boot (`ALPHEX_POLICY_OK tasks=3 rules=24 max_user_pages=512`),
+//!     during boot (`ALPHEX_POLICY_OK tasks=3 rules=36 max_user_pages=512`),
 //!     and every decoded, memory-validated syscall is authorized default-deny
 //!     before dispatch (`ALPHEX_POLICY_DENY pid=<n> nr=<n>`, result -1)
 //!   - a static `alphex_ramfs::RamFs` backs per-process fds 3..=7 via
@@ -85,28 +84,74 @@
 //!     `ALPHEX_SYSCALL_RETURN`; `exit` closes fds and reclaims recorded
 //!     frames (`ALPHEX_FRAME_RECLAIM pid=<n> frames=<n> free=<total>`) into
 //!     the pool free list for reuse
-//!   - three static 32 KiB ring-0 stacks (`SYSCALL_STACK`, `KSTACK_P2`,
-//!     `KSTACK_P3`); `set_kernel_stack` updates `TSS.rsp0` on every switch,
-//!     and boot logs `ALPHEX_KSTACK_LOAD pid=2/3 sp0=...` (32 KiB is needed
-//!     because `load_process`/`parse_elf64` peaks near 16.2 KiB of stack)
+//!   - three static ring-0 stacks: `SYSCALL_STACK` 32 KiB (boot/PID 1) and
+//!     `KSTACK_P2`/`KSTACK_P3` 24 KiB each; `set_kernel_stack` updates
+//!     `TSS.rsp0` on every switch, and boot logs
+//!     `ALPHEX_KSTACK_LOAD pid=2/3 sp0=...` (the boot stack keeps 32 KiB
+//!     because `load_process`/`parse_elf64` peaks near 16.2 KiB; the per-PID
+//!     stacks were reduced from 32 KiB to 24 KiB to keep `.bss` below 2 MiB
+//!     so `.utext` stays at `0x200000` in the user window)
 //!   - IRQ0/PIT preemption (armed only after PID 2's policy-denied `munmap`)
 //!     switches between ring-3 `Running` and `Ready` peers by rewriting the
 //!     21-qword IRQ frame in place, updating CR3/TSS stack, and logging
 //!     `ALPHEX_PREEMPT from=<a> to=<b>` followed by `ALPHEX_CR3_SWITCH`
 //!   - the user ELF stack top is `USER_REGION_END - 8` so `_start` obeys the
 //!     System V `RSP % 16 == 8` entry alignment required by aligned SSE spills
-//!   - user programs write `ALPHEX_P2_A/B/C` and `ALPHEX_P3_A/B/C`, exercise
-//!     RAMFS syscalls, a policy-denied `munmap(0x200000, 4096)`, busy spins
-//!     that accept timer preemption, `wait(3, 1000)` (PID 2), and exit 0.
+//! - M9 `syscall` fast entry, ACPI boot parse, and IPC/capability/mmap/wait
+//!   timeout backends:
+//!   - `syscall`/`sysret` fast entry installed at boot (`EFER.SCE`, `STAR`,
+//!     `LSTAR`, `FMASK`, `IA32_KERNEL_GS_BASE`); GDT user data precedes user
+//!     code so `sysretq` derives SS `0x1B` and CS `0x23` from
+//!     `STAR[63:48] = 0x10`; boot logs `ALPHEX_SYSCALL_MSR_OK lstar=0x...`.
+//!     The entry stub `swapgs`es, switches to `SYSCALL_STACK`, synthesizes
+//!     the same 20-qword frame as `int 0x80`, and returns via `sysretq`;
+//!     ring-3 `getpid` for PID 1/2/3 uses this path, while the remaining
+//!     traced syscalls use `int 0x80`
+//!   - ACPI RSDP/RSDT/XSDT/MADT parsed at boot through the safe `no_std`
+//!     `alphex-platform::acpi` crate; boot logs
+//!     `ALPHEX_ACPI_OK rev=<n> tables=<n> lapic=0x<hex> cpus=<n>` or fails
+//!     closed with `ALPHEX_ACPI_FAIL <tag>` + `ALPHEX_KERNEL_PANIC`
+//!   - static per-PID capability tables (8 slots, `alphex-abi` `Rights` bits)
+//!     and bounded mailboxes (4 slots x 64 bytes) backing `ipc_send`,
+//!     `ipc_recv`, `cap_grant`, `cap_revoke`, `cap_query`; boot grants PID 2
+//!     READ|WRITE|GRANT|REVOKE and PID 3 READ-only on the IPC capability;
+//!     `cap_grant` requires GRANT on the caller's handle and a rights subset
+//!     (no escalation); logs `ALPHEX_IPC_SEND from=<n> to=<n> len=<n>` and
+//!     `ALPHEX_IPC_RECV by=<n> from=<n> len=<n>`
+//!   - eager anonymous `mmap`/`munmap` in `[0x300000, 0x310000)` (16 pages)
+//!     on the caller's 4 KiB user page table: zero-filled frames from the
+//!     96-frame pool, W^X enforced (`PROT_WRITE|PROT_EXECUTE` -> EINVAL),
+//!     rollback on pool exhaustion, `munmap` validates then clears PTEs and
+//!     returns frames; no demand paging/COW/`brk`
+//!   - `wait` timeout expiry: IRQ0 resumes a blocked waiter once its timeout
+//!     ticks elapse with `-110` (`ETIMEDOUT`), logs
+//!     `ALPHEX_SCHED_SWITCH ... reason=timeout`,
+//!     `ALPHEX_WAIT_TIMEOUT waiter=<n> child=<n>`, and the deferred
+//!     `ALPHEX_SYSCALL_RETURN`; a long wait still completes through
+//!     `ALPHEX_WAIT_OK`
+//!   - `BOOT_KERNEL_POLICY` (36 rules): PID 1 `2,6,7,8,17,18`; PID 2
+//!     `1..=14` (15/16 denied, so its denied `munmap` still arms timer
+//!     preemption); PID 3 `1..=16`
+//!   - embedded programs run syscalls `seq=1..=56`: PID 1 1..8 (including
+//!     fast-path `getpid`), PID 2 sends IPC to PID 3, queries/grants/revokes/
+//!     re-grants the IPC capability, writes/yields, exercises RAMFS, denies
+//!     `munmap(0x200000, 4096)`, takes a 1 ms `wait(3,1)` timeout and then
+//!     blocks in `wait(3,10000)`; PID 3 writes/yields, exercises RAMFS,
+//!     queries its capability, is denied `cap_grant`, receives the IPC
+//!     message, `mmap`s a zero-filled RW page, is rejected on RWX `mmap`,
+//!     `munmap`s the page and exits 0
 //!
 //! Not implemented: general-purpose preemption of arbitrary tasks (timer
 //! preemption is armed only after the PID 2 policy-denied `munmap` in the
-//! built-in M8 test and only round-robins PID 2/PID 3), physical memory
+//! built-in test and only round-robins PID 2/PID 3), physical memory
 //! discovery/management beyond the static frame pool, page faults handled by
-//! demand paging/COW, `brk`/`mmap`, ACPI/UEFI handoff, APIC, drivers,
-//! persistent filesystem storage, IPC/capability/mmap syscall backends, a
-//! NMI/RTC interrupts, and `syscall`/`sysret` MSR entry. PID 1 still runs on the
-//! coarse boot 2 MiB user page with the shared initial `SYSCALL_STACK`.
+//! demand paging/COW, `brk`, UEFI handoff, APIC programming/AP startup,
+//! drivers, persistent filesystem storage, NMI/RTC interrupts, SMP, or
+//! Linux/Windows/Android/macOS binary execution. ACPI is parsed for
+//! diagnostics only (the kernel still uses the 8259 PIC/PIT). The `syscall`
+//! fast path is verified only for zero-argument `getpid` (PID 1/2/3); buffer
+//! syscalls remain on `int 0x80`. PID 1 still runs on the coarse boot 2 MiB
+//! user page with the shared initial `SYSCALL_STACK`.
 //!
 //! Unsafe policy: this crate requires `unsafe` for port I/O, descriptor-table
 //! loads, CR3/page-table manipulation, raw physical-memory reads/writes
@@ -129,8 +174,8 @@ use core::ptr;
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use alphex_abi::{
-    validate_user_buffer, AbiError, Access, ClockKind, Syscall, SyscallError, SyscallRequest,
-    UserMemory,
+    validate_user_buffer, AbiError, Access, ClockKind, MapFlags, Prot, Rights, Syscall,
+    SyscallError, SyscallRequest, UserMemory,
 };
 use alphex_kernel::elf::parse_elf64;
 use alphex_kernel::uservm::{
@@ -138,6 +183,7 @@ use alphex_kernel::uservm::{
     PTE_PRESENT, PTE_PS, PTE_USER, PTE_WRITABLE, USER_WINDOW_END, USER_WINDOW_START,
 };
 use alphex_kernel_core::policy::{KernelPolicy, BOOT_KERNEL_POLICY};
+use alphex_platform::acpi;
 use alphex_ramfs::{FsError, Handle as RamHandle, OpenFlags as RamOpenFlags, RamFs};
 use alphex_rtc::{
     unix_seconds_to_record, CmosRegisters, REG_CENTURY, REG_DAY_OF_MONTH, REG_HOURS,
@@ -584,12 +630,71 @@ core::arch::global_asm!(
     ".global alphex_enter_user",
     "alphex_enter_user:",
     "cli",
-    "push 0x23",       // SS = user data selector (0x20 | RPL 3)
+    "push 0x1B",       // SS = user data selector (GDT index 3, 0x1B)
     "push rsi",        // RSP
     "push 0x202",      // RFLAGS: IF=1, reserved bit 1 set
-    "push 0x1B",       // CS = user code selector (0x18 | RPL 3)
+    "push 0x23",       // CS = user code selector (GDT index 4, 0x23)
     "push rdi",        // RIP
     "iretq",
+    // ---- `syscall` fast entry (MSR LSTAR target, M9) ----------------------
+    // Entered from ring 3 with RIP in RCX, user RFLAGS in R11, TF/IF cleared
+    // by FMASK. `swapgs` selects the kernel GS base (the per-CPU kstack
+    // cell); the stub saves the user RSP into the cell's scratch slot,
+    // switches to the ring-0 stack, and synthesizes exactly the same 20-qword
+    // frame the `int 0x80` stub builds, so `alphex_syscall_handler` and all
+    // process-switch machinery work unchanged. The return path restores
+    // RCX=RIP, R11=RFLAGS, RSP=user RSP for `sysretq`.
+    ".global alphex_syscall_entry",
+    "alphex_syscall_entry:",
+    "swapgs",
+    "mov qword ptr gs:[8], rsp", // save interrupted user RSP in the per-CPU scratch slot
+    "mov rsp, qword ptr gs:[0]", // ring-0 stack top (mirrored TSS.rsp0)
+    "push 0x1B",                 // SS slot of the synthesized interrupt frame
+    "push qword ptr gs:[8]",     // user RSP
+    "push r11",            // user RFLAGS
+    "push 0x23",           // CS = user code selector
+    "push rcx",            // RIP = syscall return address
+    "push rax",
+    "push rcx",
+    "push rdx",
+    "push rbx",
+    "push rbp",
+    "push rsi",
+    "push rdi",
+    "push r8",
+    "push r9",
+    "push r10",
+    "push r11",
+    "push r12",
+    "push r13",
+    "push r14",
+    "push r15",
+    "mov rbp, rsp",
+    "and rsp, -16",
+    "mov rdi, rbp",
+    "call alphex_syscall_handler",
+    "mov rsp, rbp",
+    "pop r15",
+    "pop r14",
+    "pop r13",
+    "pop r12",
+    "pop r11",
+    "pop r10",
+    "pop r9",
+    "pop r8",
+    "pop rdi",
+    "pop rsi",
+    "pop rbp",
+    "pop rbx",
+    "pop rdx",
+    "pop rcx",
+    "pop rax",
+    "pop rcx",         // RCX = saved RIP (frame slot 15)
+    "add rsp, 8",      // discard the CS slot (sysret uses STAR)
+    "pop r11",         // R11 = saved user RFLAGS
+    "pop rsp",         // RSP = saved user RSP; the SS slot stays abandoned
+    "swapgs",
+    "sysretq",
     // ---- ring-3 ABI v1 self-check program placed at 2 MiB in `.utext` ----
     // Calling convention: RAX = nr, RDI/RSI/RDX/R10/R8/R9 = args, int 0x80.
     // Checks each ABI result; any mismatch exits with code 101..107 so the
@@ -609,7 +714,7 @@ core::arch::global_asm!(
     "int 0x80",
     "cmp rax, 17",
     "jne user_fail_1",
-    // 2) getpid() -> 1
+    // 2) getpid() -> 1 through the `syscall` fast entry (M9)
     "mov eax, 6",
     "xor edi, edi",
     "xor esi, esi",
@@ -617,7 +722,7 @@ core::arch::global_asm!(
     "xor r10d, r10d",
     "xor r8d, r8d",
     "xor r9d, r9d",
-    "int 0x80",
+    "syscall",
     "cmp rax, 1",
     "jne user_fail_2",
     // 3) clock(Monotonic=0, scratch) -> 0, writes secs/nanos LE
@@ -760,6 +865,7 @@ unsafe extern "C" {
     fn alphex_irq14();
     fn alphex_irq15();
     fn alphex_isr_syscall();
+    fn alphex_syscall_entry();
     fn alphex_user_code();
     fn alphex_user_stack_top();
     fn alphex_enter_user(entry: u64, stack: u64) -> !;
@@ -944,9 +1050,13 @@ fn serial_write_dec(value: u64) {
 // ---------------------------------------------------------------------------
 
 /// 64-bit GDT: null (0x00), kernel code (0x08), kernel data (0x10), user
-/// code (0x18, selector 0x1B), user data (0x20, selector 0x23), and a
+/// data (0x18, selector 0x1B), user code (0x20, selector 0x23), and a
 /// 16-byte 64-bit available TSS descriptor at 0x28 (slots 5 and 6, filled in
 /// by `gdt_init`).
+///
+/// User data precedes user code so `sysretq` can derive both selectors from
+/// `STAR[63:48] = 0x10`: SS = (0x10 + 8) | 3 = 0x1B and CS =
+/// (0x10 + 16) | 3 = 0x23.
 #[repr(C, align(16))]
 struct Gdt([u64; 7]);
 
@@ -963,8 +1073,8 @@ static mut GDT: Gdt = Gdt([
     0x0000_0000_0000_0000,
     0x00AF_9A00_0000_FFFF,
     0x00CF_9200_0000_FFFF,
-    0x00AF_FA00_0000_FFFF,
     0x00CF_F200_0000_FFFF,
+    0x00AF_FA00_0000_FFFF,
     0x0000_0000_0000_0000,
     0x0000_0000_0000_0000,
 ]);
@@ -1005,27 +1115,127 @@ static mut TSS: Tss = Tss {
 /// hardware interrupt switches to CPL 0. Protected by ring-0-only mapping
 /// of the kernel image (PD[0]).
 ///
-/// 32 KiB is required because `scheduler_exit` -> `load_process` ->
-/// `parse_elf64` peaks at roughly 16.2 KiB of stack (the returned
-/// `Elf64Image` with its segment table dominates), which would otherwise
-/// overrun the bottom of the stack into adjacent `.bss` statics.
+/// 32 KiB is required for the shared stack because `scheduler_exit` ->
+/// `load_process` -> `parse_elf64` peaks at roughly 16.2 KiB of stack (the
+/// returned `Elf64Image` with its segment table dominates), which would
+/// otherwise overrun the bottom of the stack into adjacent `.bss` statics.
+/// The per-process stacks (PID 2/PID 3) never load an ELF and use 24 KiB.
 #[repr(C, align(16))]
-struct SyscallStack([u8; 32768]);
+struct SyscallStack<const N: usize>([u8; N]);
 
-static mut SYSCALL_STACK: SyscallStack = SyscallStack([0; 32768]);
+static mut SYSCALL_STACK: SyscallStack<32768> = SyscallStack([0; 32768]);
 /// Per-process ring-0 kernel stacks for PID 2 and PID 3 (M8). The TSS.rsp0
 /// top is switched with every process switch so each ring-3 entry starts at
 /// a distinct, empty kernel stack.
-static mut KSTACK_P2: SyscallStack = SyscallStack([0; 32768]);
-static mut KSTACK_P3: SyscallStack = SyscallStack([0; 32768]);
+static mut KSTACK_P2: SyscallStack<24576> = SyscallStack([0; 24576]);
+static mut KSTACK_P3: SyscallStack<24576> = SyscallStack([0; 24576]);
 
-const KERNEL_STACK_BYTES: u64 = core::mem::size_of::<SyscallStack>() as u64;
+// ---------------------------------------------------------------------------
+// `syscall`/`sysret` MSR entry path (M9)
+// ---------------------------------------------------------------------------
+
+/// MSR addresses for the `syscall`/`sysret` fast entry path.
+const MSR_EFER: u32 = 0xC0000080;
+const MSR_STAR: u32 = 0xC0000081;
+const MSR_LSTAR: u32 = 0xC0000082;
+const MSR_FMASK: u32 = 0xC0000083;
+const MSR_GS_BASE: u32 = 0xC0000101;
+const MSR_KERNEL_GS_BASE: u32 = 0xC0000102;
+
+/// Per-CPU cell read through `gs:` by the `syscall` entry stub.
+///
+/// Layout (fixed ABI with the entry stub):
+/// - `[0]` (`gs:0`): ring-0 stack top for the next `syscall` entry, mirrored
+///   from `TSS.rsp0` on every switch;
+/// - `[8]` (`gs:8`): scratch slot used to save the interrupted user RSP
+///   across the stack switch.
+///
+/// The cell must be 8-byte aligned (it is a static of u64 pairs).
+#[repr(C, align(16))]
+struct KstackCell(UnsafeCell<[u64; 2]>);
+
+// SAFETY: written on the single CPU before ring 3 starts and on every
+// scheduler switch with interrupts disabled; read only by the `syscall`
+// entry stub between `swapgs` and the first push.
+unsafe impl Sync for KstackCell {}
+
+static KSTACK_TOP_CELL: KstackCell = KstackCell(UnsafeCell::new([0; 2]));
+
+/// Writes a 64-bit model-specific register.
+///
+/// # Safety
+/// Only called with fixed x86 MSR addresses during single-core boot.
+unsafe fn wrmsr(msr: u32, value: u64) {
+    // SAFETY: fixed MSR index/value; no memory effects beyond the MSR.
+    unsafe {
+        core::arch::asm!(
+            "wrmsr",
+            in("ecx") msr,
+            in("eax") (value & 0xFFFF_FFFF) as u32,
+            in("edx") (value >> 32) as u32,
+            options(nostack, preserves_flags)
+        );
+    }
+}
+
+/// Reads a 64-bit model-specific register.
+///
+/// # Safety
+/// Only called with fixed x86 MSR addresses during single-core boot.
+unsafe fn rdmsr(msr: u32) -> u64 {
+    let low: u32;
+    let high: u32;
+    // SAFETY: fixed MSR index; EAX/EDX outputs are fully defined by the MSR.
+    unsafe {
+        core::arch::asm!(
+            "rdmsr",
+            in("ecx") msr,
+            out("eax") low,
+            out("edx") high,
+            options(nostack, preserves_flags)
+        );
+    }
+    (u64::from(high) << 32) | u64::from(low)
+}
+
+/// Installs the `syscall`/`sysret` fast entry path.
+///
+/// - `EFER.SCE` enables the instructions;
+/// - `STAR` selects CS 0x08/SS 0x10 for `syscall` and CS 0x23/SS 0x1B for
+///   `sysret` (matching the GDT and the `int 0x80` gate selectors);
+/// - `LSTAR` points at the `alphex_syscall_entry` stub;
+/// - `FMASK` clears TF and IF in RFLAGS on entry (the handler runs with
+///   interrupts disabled exactly like the interrupt-gate path; user RFLAGS
+///   including IF are preserved in R11 and restored by `sysret`);
+/// - `IA32_KERNEL_GS_BASE` addresses the per-CPU kstack cell; user GS base
+///   is left at 0 and the stub executes `swapgs` around the kernel path.
+fn syscall_msr_init() {
+    let cell = (&raw const KSTACK_TOP_CELL) as *const KstackCell as u64;
+    let stack_top = (&raw mut SYSCALL_STACK) as *mut SyscallStack<32768> as u64
+        + core::mem::size_of::<SyscallStack<32768>>() as u64;
+    // SAFETY: single-core boot with interrupts disabled; fixed MSRs.
+    unsafe {
+        KSTACK_TOP_CELL.0.get().write([stack_top, 0]);
+        let efer = rdmsr(MSR_EFER);
+        wrmsr(MSR_EFER, efer | 1); // SCE
+        wrmsr(MSR_STAR, (0x10u64 << 48) | (0x08u64 << 32));
+        wrmsr(MSR_LSTAR, alphex_syscall_entry as *const () as u64);
+        wrmsr(MSR_FMASK, 0x100 | 0x200); // TF | IF
+        wrmsr(MSR_GS_BASE, 0);
+        wrmsr(MSR_KERNEL_GS_BASE, cell);
+    }
+    serial_write(b"ALPHEX_SYSCALL_MSR_OK lstar=0x");
+    serial_write_hex(alphex_syscall_entry as *const () as u64);
+    serial_write(b"\n");
+}
+
+const KERNEL_STACK_BYTES: u64 = core::mem::size_of::<SyscallStack<24576>>() as u64;
 
 /// Returns the ring-0 stack top for one embedded user process.
 fn process_kstack_top(pid: u64) -> u64 {
     let base = match pid {
-        2 => (&raw mut KSTACK_P2) as *mut SyscallStack as u64,
-        3 => (&raw mut KSTACK_P3) as *mut SyscallStack as u64,
+        2 => (&raw mut KSTACK_P2) as *mut SyscallStack<24576> as u64,
+        3 => (&raw mut KSTACK_P3) as *mut SyscallStack<24576> as u64,
         _ => return 0,
     };
     base + KERNEL_STACK_BYTES
@@ -1039,6 +1249,14 @@ fn set_kernel_stack(top: u64) {
     // 8-byte aligned and single-threaded.
     unsafe {
         ptr::write_unaligned((tss_base + 4) as *mut u64, top);
+    }
+    // Mirror the stack top into the `syscall`-entry per-CPU GS slot so both
+    // entry paths (`int 0x80` via TSS.rsp0, `syscall` via gs:0) share the
+    // same ring-0 stack.
+    // SAFETY: single-core kernel; the slot is written before the next
+    // ring-3 -> ring-0 transition uses it.
+    unsafe {
+        (*KSTACK_TOP_CELL.0.get())[0] = top;
     }
 }
 
@@ -1067,8 +1285,8 @@ struct DescriptorTablePointer {
 /// descriptor tables and segment selectors.
 unsafe fn gdt_init() {
     let tss_base = (&raw mut TSS) as *mut Tss as u64;
-    let stack_top = (&raw mut SYSCALL_STACK) as *mut SyscallStack as u64
-        + core::mem::size_of::<SyscallStack>() as u64;
+    let stack_top = (&raw mut SYSCALL_STACK) as *mut SyscallStack<32768> as u64
+        + core::mem::size_of::<SyscallStack<32768>>() as u64;
     // SAFETY: writing TSS.rsp0 (offset 4 in the packed 104-byte TSS) and
     // filling the two TSS descriptor slots in the static GDT happens once,
     // single-threaded, before `lgdt`/`ltr`.
@@ -1899,6 +2117,7 @@ pub extern "C" fn alphex_irq_handler(vector: u64, frame: *mut u64) {
     if irq == 0 {
         TICKS.fetch_add(1, Ordering::Relaxed);
         scheduler_timer_preempt(frame);
+        scheduler_wait_timeout_check(frame);
     }
 }
 
@@ -1937,6 +2156,567 @@ static SYSCALL_SEQ: AtomicU64 = AtomicU64::new(0);
 /// Currently running process id (1 = built-in ring-3 self-test, 2 = first
 /// embedded ELF process, 3 = second embedded ELF process).
 static CURRENT_PID: AtomicU64 = AtomicU64::new(SYSCALL_KERNEL_PID as u64);
+
+// ---------------------------------------------------------------------------
+// Bounded IPC mailboxes and capability tables (M9)
+// ---------------------------------------------------------------------------
+
+/// Maximum bytes in one boot-kernel IPC message (mailbox slot capacity).
+const IPC_MESSAGE_BYTES: usize = 64;
+/// Mailbox depth per process (fixed, bounded).
+const IPC_MAILBOX_SLOTS: usize = 4;
+/// Capability table entries per process.
+const CAP_TABLE_SLOTS: usize = 8;
+/// Kernel capability id used for inter-process IPC rights in the boot test.
+const KERNEL_CAP_IPC: u16 = 1;
+
+/// One queued IPC message in a process mailbox.
+#[derive(Clone, Copy)]
+struct IpcSlot {
+    valid: bool,
+    from_pid: u64,
+    len: u64,
+    /// Monotonic arrival stamp used to hand out the oldest message first.
+    order: u64,
+    data: [u8; IPC_MESSAGE_BYTES],
+}
+
+impl IpcSlot {
+    const EMPTY: IpcSlot = IpcSlot {
+        valid: false,
+        from_pid: 0,
+        len: 0,
+        order: 0,
+        data: [0; IPC_MESSAGE_BYTES],
+    };
+}
+
+/// Bounded ring of pending messages for one process.
+struct IpcMailbox {
+    slots: [IpcSlot; IPC_MAILBOX_SLOTS],
+    next_order: u64,
+}
+
+impl IpcMailbox {
+    const EMPTY: IpcMailbox = IpcMailbox {
+        slots: [IpcSlot::EMPTY; IPC_MAILBOX_SLOTS],
+        next_order: 0,
+    };
+}
+
+/// One granted capability in a process table.
+#[derive(Clone, Copy)]
+struct CapEntry {
+    valid: bool,
+    capability: u16,
+    rights: u32,
+}
+
+impl CapEntry {
+    const EMPTY: CapEntry = CapEntry {
+        valid: false,
+        capability: 0,
+        rights: 0,
+    };
+}
+
+/// Fixed IPC + capability state for the two embedded ELF processes
+/// (index 0 = PID 2, index 1 = PID 3).
+struct KernelIpc {
+    mailboxes: [IpcMailbox; 2],
+    caps: [[CapEntry; CAP_TABLE_SLOTS]; 2],
+}
+
+static mut KERNEL_IPC: KernelIpc = KernelIpc {
+    mailboxes: [IpcMailbox::EMPTY; 2],
+    caps: [[CapEntry::EMPTY; CAP_TABLE_SLOTS]; 2],
+};
+
+/// Mailbox index for `pid`, if it owns one.
+fn ipc_box_index(pid: u64) -> Option<usize> {
+    match pid {
+        2 => Some(0),
+        3 => Some(1),
+        _ => None,
+    }
+}
+
+/// Installs the boot-time capability grants: PID 2 may grant/revoke the IPC
+/// capability, PID 3 may only read it (its `cap_grant` attempt must fail
+/// with `EPERM`, proving escalation denial in ring 3).
+fn ipc_capability_init() {
+    // SAFETY: single-core boot with interrupts disabled; no syscall has run.
+    unsafe {
+        let ipc = &mut *(&raw mut KERNEL_IPC);
+        ipc.caps[0][0] = CapEntry {
+            valid: true,
+            capability: KERNEL_CAP_IPC,
+            rights: Rights::READ.bits() | Rights::WRITE.bits() | Rights::GRANT.bits() | Rights::REVOKE.bits(),
+        };
+        ipc.caps[1][0] = CapEntry {
+            valid: true,
+            capability: KERNEL_CAP_IPC,
+            rights: Rights::READ.bits(),
+        };
+    }
+}
+
+/// Looks up the caller's rights for `capability`.
+fn ipc_caller_rights(pid: u64, capability: u16) -> Option<u32> {
+    let index = ipc_box_index(pid)?;
+    // SAFETY: syscall handler context, interrupts disabled, single core.
+    let ipc = unsafe { &*(&raw const KERNEL_IPC) };
+    let mut rights = 0u32;
+    let mut found = false;
+    for entry in &ipc.caps[index] {
+        if entry.valid && entry.capability == capability {
+            rights |= entry.rights;
+            found = true;
+        }
+    }
+    if found {
+        Some(rights)
+    } else {
+        None
+    }
+}
+
+/// `ipc_send(channel, ptr, len)`: enqueue one bounded message into the
+/// mailbox of `channel` (the target PID). The sender must hold the IPC
+/// capability with `WRITE`.
+fn ipc_send(channel: u32, ptr: u64, len: u64) -> Result<u64, SyscallError> {
+    let from = CURRENT_PID.load(Ordering::Relaxed);
+    let to = u64::from(channel);
+    if to == from || ipc_box_index(to).is_none() {
+        return Err(SyscallError::InvalidArgument);
+    }
+    if len == 0 || len > IPC_MESSAGE_BYTES as u64 {
+        // The boot kernel accepts at most `IPC_MESSAGE_BYTES` bytes per
+        // message (fixed mailbox slot size).
+        return Err(SyscallError::InvalidArgument);
+    }
+    let held = ipc_caller_rights(from, KERNEL_CAP_IPC)
+        .ok_or(SyscallError::PermissionDenied)?;
+    if held & Rights::WRITE.bits() == 0 {
+        return Err(SyscallError::PermissionDenied);
+    }
+    let bytes = copy_from_user(ptr, len)?;
+    // SAFETY: syscall handler context, interrupts disabled, single core.
+    let ipc = unsafe { &mut *(&raw mut KERNEL_IPC) };
+    let mailbox_index = ipc_box_index(to).ok_or(SyscallError::NotFound)?;
+    let mailbox = &mut ipc.mailboxes[mailbox_index];
+    let order = mailbox.next_order;
+    let slot = mailbox
+        .slots
+        .iter_mut()
+        .find(|slot| !slot.valid)
+        .ok_or(SyscallError::Again)?;
+    slot.valid = true;
+    slot.from_pid = from;
+    slot.len = len;
+    slot.order = order;
+    slot.data = [0; IPC_MESSAGE_BYTES];
+    slot.data[..bytes.len()].copy_from_slice(bytes);
+    mailbox.next_order += 1;
+    serial_write(b"ALPHEX_IPC_SEND from=");
+    serial_write_dec(from);
+    serial_write(b" to=");
+    serial_write_dec(to);
+    serial_write(b" len=");
+    serial_write_dec(len);
+    serial_write(b"\n");
+    Ok(0)
+}
+
+/// `ipc_recv(channel, ptr, len)`: hand the oldest queued message from sender
+/// `channel` (or any sender when `channel == 0`) to the caller. The receiver
+/// must hold the IPC capability with `READ`. Returns the message length.
+fn ipc_recv(channel: u32, ptr: u64, len: u64) -> Result<u64, SyscallError> {
+    let me = CURRENT_PID.load(Ordering::Relaxed);
+    let from_filter = u64::from(channel);
+    if from_filter != 0 && ipc_box_index(from_filter).is_none() {
+        return Err(SyscallError::NotFound);
+    }
+    let held = ipc_caller_rights(me, KERNEL_CAP_IPC)
+        .ok_or(SyscallError::PermissionDenied)?;
+    if held & Rights::READ.bits() == 0 {
+        return Err(SyscallError::PermissionDenied);
+    }
+    let my_index = ipc_box_index(me).ok_or(SyscallError::NotFound)?;
+    // SAFETY: syscall handler context, interrupts disabled, single core.
+    let ipc = unsafe { &mut *(&raw mut KERNEL_IPC) };
+    let mailbox = &mut ipc.mailboxes[my_index];
+    let mut picked: Option<usize> = None;
+    for (index, slot) in mailbox.slots.iter().enumerate() {
+        if !slot.valid {
+            continue;
+        }
+        if from_filter != 0 && slot.from_pid != from_filter {
+            continue;
+        }
+        if picked.is_none_or(|best| slot.order < mailbox.slots[best].order) {
+            picked = Some(index);
+        }
+    }
+    let index = picked.ok_or(SyscallError::Again)?;
+    let message_len = mailbox.slots[index].len;
+    if len < message_len {
+        return Err(SyscallError::InvalidArgument);
+    }
+    let data = mailbox.slots[index].data;
+    let from = mailbox.slots[index].from_pid;
+    copy_to_user(ptr, &data[..message_len as usize])?;
+    mailbox.slots[index] = IpcSlot::EMPTY;
+    serial_write(b"ALPHEX_IPC_RECV by=");
+    serial_write_dec(me);
+    serial_write(b" from=");
+    serial_write_dec(from);
+    serial_write(b" len=");
+    serial_write_dec(message_len);
+    serial_write(b"\n");
+    Ok(message_len)
+}
+
+/// `cap_grant(task, capability, rights)`: grant `rights` on `capability` to
+/// `task`. The caller must hold the capability with `GRANT`, and the granted
+/// rights must be a subset of the caller's own rights (no escalation).
+fn cap_grant(task: u32, capability: u16, rights: Rights) -> Result<u64, SyscallError> {
+    let caller = CURRENT_PID.load(Ordering::Relaxed);
+    let target = u64::from(task);
+    if target == caller {
+        return Err(SyscallError::InvalidArgument);
+    }
+    let target_index = ipc_box_index(target).ok_or(SyscallError::NotFound)?;
+    let held = ipc_caller_rights(caller, capability)
+        .ok_or(SyscallError::PermissionDenied)?;
+    if held & Rights::GRANT.bits() == 0 {
+        return Err(SyscallError::PermissionDenied);
+    }
+    if rights.bits() & !held != 0 {
+        return Err(SyscallError::PermissionDenied);
+    }
+    // SAFETY: syscall handler context, interrupts disabled, single core.
+    let ipc = unsafe { &mut *(&raw mut KERNEL_IPC) };
+    let slot = ipc.caps[target_index]
+        .iter()
+        .position(|entry| !entry.valid)
+        .ok_or(SyscallError::OutOfMemory)?;
+    ipc.caps[target_index][slot] = CapEntry {
+        valid: true,
+        capability,
+        rights: rights.bits(),
+    };
+    Ok(slot as u64 + 1)
+}
+
+/// `cap_revoke(task, handle)`: clear a previously granted capability handle.
+/// The caller must hold the same capability with `REVOKE`.
+fn cap_revoke(task: u32, handle: u32) -> Result<u64, SyscallError> {
+    let caller = CURRENT_PID.load(Ordering::Relaxed);
+    let target = u64::from(task);
+    let target_index = ipc_box_index(target).ok_or(SyscallError::NotFound)?;
+    if handle == 0 || handle as usize > CAP_TABLE_SLOTS {
+        return Err(SyscallError::BadDescriptor);
+    }
+    let entry_index = handle as usize - 1;
+    // SAFETY: syscall handler context, interrupts disabled, single core.
+    let capability = {
+        let ipc = unsafe { &*(&raw const KERNEL_IPC) };
+        let entry = &ipc.caps[target_index][entry_index];
+        if !entry.valid {
+            return Err(SyscallError::BadDescriptor);
+        }
+        entry.capability
+    };
+    let held = ipc_caller_rights(caller, capability)
+        .ok_or(SyscallError::PermissionDenied)?;
+    if held & Rights::REVOKE.bits() == 0 {
+        return Err(SyscallError::PermissionDenied);
+    }
+    let ipc = unsafe { &mut *(&raw mut KERNEL_IPC) };
+    ipc.caps[target_index][entry_index] = CapEntry::EMPTY;
+    Ok(0)
+}
+
+/// `cap_query(handle)`: return the rights bits of the caller's own handle.
+fn cap_query(handle: u32) -> Result<u64, SyscallError> {
+    let caller = CURRENT_PID.load(Ordering::Relaxed);
+    let index = ipc_box_index(caller).ok_or(SyscallError::NotFound)?;
+    if handle == 0 || handle as usize > CAP_TABLE_SLOTS {
+        return Err(SyscallError::BadDescriptor);
+    }
+    // SAFETY: syscall handler context, interrupts disabled, single core.
+    let ipc = unsafe { &*(&raw const KERNEL_IPC) };
+    let entry = &ipc.caps[index][handle as usize - 1];
+    if !entry.valid {
+        return Err(SyscallError::BadDescriptor);
+    }
+    Ok(u64::from(entry.rights))
+}
+
+// ---------------------------------------------------------------------------
+// Anonymous user-memory backend (M9): eager zero-filled `mmap` / `munmap`
+// ---------------------------------------------------------------------------
+
+/// Fixed virtual base the boot kernel hands out for anonymous `mmap`
+/// (inside the 2..4 MiB user window, above the ELF images, below the stack
+/// region).
+const MMAP_BASE: u64 = 0x300_000;
+/// Maximum pages one boot-kernel `mmap` may map (fixed pool is small).
+const MMAP_MAX_PAGES: u64 = 16;
+
+/// Returns the physical address of the caller's page-table page for the
+/// 2..4 MiB user window by walking PML4[0] -> PDPT[0] -> PD[1].
+fn caller_user_pt() -> Result<u64, SyscallError> {
+    // SAFETY: syscall handler context, interrupts disabled, single core.
+    let sched = unsafe { &mut *(&raw mut SCHEDULER) };
+    let slot = sched.current;
+    if slot >= MAX_PROCESSES {
+        return Err(SyscallError::NotFound);
+    }
+    let cr3 = sched.processes[slot].cr3;
+    if cr3 == 0 {
+        return Err(SyscallError::NotFound);
+    }
+    let pml4 = cr3 & PTE_ADDR_MASK;
+    if pml4 == 0 {
+        return Err(SyscallError::Io);
+    }
+    let pdpt = next_page_table(pml4, 0).ok_or(SyscallError::Io)?;
+    let pd = next_page_table(pdpt, 0).ok_or(SyscallError::Io)?;
+    // The 2..4 MiB user window lives in PD entry 1.
+    let pt = next_page_table(pd, 1).ok_or(SyscallError::Io)?;
+    Ok(pt)
+}
+
+/// Invalidates one 4 KiB TLB entry in the active address space.
+fn invlpg(va: u64) {
+    // SAFETY: `invlpg` only invalidates the translation for `va` and has no
+    // other architectural side effects.
+    unsafe {
+        core::arch::asm!("invlpg [{va}]", va = in(reg) va, options(nostack, preserves_flags));
+    }
+}
+
+/// PTE address for `va` in the caller's 2..4 MiB page table.
+fn user_pte_address(pt: u64, va: u64) -> u64 {
+    pt + ((va >> 12) & 0x1FF) * 8
+}
+
+/// `mmap(addr_hint, len, prot, flags) -> addr`: eagerly reserves frames from
+/// the fixed pool, zeroes them, and installs W^X-checked user PTEs. Without
+/// `FIXED` the kernel picks the first free contiguous run in the fixed
+/// anonymous region `[MMAP_BASE, MMAP_BASE + 16 pages)`. No demand paging:
+/// pages are present and zero-filled on return.
+fn mmap_anon(
+    addr_hint: u64,
+    len: u64,
+    prot: Prot,
+    flags: MapFlags,
+) -> Result<u64, SyscallError> {
+    if len == 0 || len > MMAP_MAX_PAGES * FRAME_SIZE {
+        return Err(SyscallError::InvalidArgument);
+    }
+    if prot.bits() == 0
+        || prot.bits() & !(Prot::READ.bits() | Prot::WRITE.bits() | Prot::EXECUTE.bits()) != 0
+    {
+        return Err(SyscallError::InvalidArgument);
+    }
+    let pages = (len + FRAME_SIZE - 1) / FRAME_SIZE;
+    let writable = prot.contains(Prot::WRITE);
+    let executable = prot.contains(Prot::EXECUTE);
+    if writable && executable {
+        return Err(SyscallError::InvalidArgument);
+    }
+    let region_end = MMAP_BASE + MMAP_MAX_PAGES * FRAME_SIZE;
+    let fixed = flags.contains(MapFlags::FIXED);
+    if fixed && (addr_hint % FRAME_SIZE != 0 || addr_hint < MMAP_BASE) {
+        return Err(SyscallError::InvalidArgument);
+    }
+    if addr_hint != 0 && addr_hint % FRAME_SIZE != 0 {
+        return Err(SyscallError::InvalidArgument);
+    }
+    let pt = caller_user_pt()?;
+    // Validate candidate addresses and locate a free run (or the fixed one).
+    let addr = if fixed {
+        let Some(end) = addr_hint.checked_add(pages * FRAME_SIZE) else {
+            return Err(SyscallError::Overflow);
+        };
+        if end > region_end {
+            return Err(SyscallError::InvalidArgument);
+        }
+        addr_hint
+    } else {
+        let mut found: Option<u64> = None;
+        let mut candidate = MMAP_BASE;
+        while candidate + pages * FRAME_SIZE <= region_end {
+            let mut free = true;
+            let mut index = 0u64;
+            while index < pages {
+                let va = candidate + index * FRAME_SIZE;
+                if !is_user_page(va)
+                    || read_phys_u64(user_pte_address(pt, va)).ok_or(SyscallError::Io)? != 0
+                {
+                    free = false;
+                    break;
+                }
+                index += 1;
+            }
+            if free {
+                found = Some(candidate);
+                break;
+            }
+            candidate += FRAME_SIZE;
+        }
+        found.ok_or(SyscallError::OutOfMemory)?
+    };
+    let mem_end = addr
+        .checked_add(pages * FRAME_SIZE)
+        .ok_or(SyscallError::Overflow)?;
+    if addr < USER_REGION_START || mem_end > USER_STACK_BOTTOM {
+        return Err(SyscallError::InvalidArgument);
+    }
+    let mut pte_addresses = [0u64; MMAP_MAX_PAGES as usize];
+    for index in 0..pages {
+        let va = addr + index * FRAME_SIZE;
+        if !is_user_page(va) {
+            return Err(SyscallError::InvalidArgument);
+        }
+        let pte_address = user_pte_address(pt, va);
+        if read_phys_u64(pte_address).ok_or(SyscallError::Io)? != 0 {
+            return Err(SyscallError::InvalidArgument);
+        }
+        pte_addresses[index as usize] = pte_address;
+    }
+    // Allocate every backing frame first; roll back cleanly if the fixed
+    // pool runs out so a failed mmap never leaks frames.
+    let mut phys_list = [0u64; MMAP_MAX_PAGES as usize];
+    let mut allocated: u64 = 0;
+    // SAFETY: syscall handler context, interrupts disabled, single core.
+    let sched = unsafe { &mut *(&raw mut SCHEDULER) };
+    let slot = sched.current;
+    if slot >= MAX_PROCESSES {
+        return Err(SyscallError::NotFound);
+    }
+    let process = &mut sched.processes[slot];
+    while allocated < pages {
+        let mut frame_count = usize::from(process.frame_count);
+        let Some(phys) = alloc_process_frame(&mut process.frames, &mut frame_count) else {
+            // Roll back the frames allocated for this call.
+            let mut undo = 0usize;
+            while undo < allocated as usize {
+                let phys = phys_list[undo];
+                let count = usize::from(process.frame_count);
+                let mut position = 0usize;
+                while position < count {
+                    if process.frames[position] == phys {
+                        process.frames[position] = process.frames[count - 1];
+                        process.frame_count -= 1;
+                        break;
+                    }
+                    position += 1;
+                }
+                let _ = free_frame(phys);
+                undo += 1;
+            }
+            return Err(SyscallError::OutOfMemory);
+        };
+        process.frame_count = frame_count as u8;
+        phys_list[allocated as usize] = phys;
+        allocated += 1;
+    }
+    let mut index = 0u64;
+    while index < pages {
+        let va = addr + index * FRAME_SIZE;
+        let phys = phys_list[index as usize];
+        let mut qword = 0u64;
+        while qword < FRAME_SIZE / 8 {
+            if !write_phys_u64(phys + qword * 8, 0) {
+                return Err(SyscallError::Io);
+            }
+            qword += 1;
+        }
+        validate_user_mapping(va, phys, writable, executable)
+            .map_err(|_| SyscallError::InvalidArgument)?;
+        let pte = user_leaf_pte(phys, writable, executable)
+            .map_err(|_| SyscallError::InvalidArgument)?;
+        if !write_phys_u64(pte_addresses[index as usize], pte) {
+            return Err(SyscallError::Io);
+        }
+        invlpg(va);
+        index += 1;
+    }
+    Ok(addr)
+}
+
+/// `munmap(addr, len) -> 0`: clear the PTEs of a previously `mmap`ed range
+/// and return the backing frames to the pool. The boot kernel only accepts
+/// ranges inside the anonymous `mmap` region it hands out, so process text,
+/// data, and stack pages cannot be unmapped.
+fn munmap_range(addr: u64, len: u64) -> Result<u64, SyscallError> {
+    if len == 0 || len > MMAP_MAX_PAGES * FRAME_SIZE {
+        return Err(SyscallError::InvalidArgument);
+    }
+    let pages = (len + FRAME_SIZE - 1) / FRAME_SIZE;
+    let Some(end) = addr.checked_add(pages * FRAME_SIZE) else {
+        return Err(SyscallError::Overflow);
+    };
+    if addr % FRAME_SIZE != 0 {
+        return Err(SyscallError::InvalidArgument);
+    }
+    if addr < MMAP_BASE || end > MMAP_BASE + MMAP_MAX_PAGES * FRAME_SIZE {
+        return Err(SyscallError::InvalidArgument);
+    }
+    let pt = caller_user_pt()?;
+    // Validate all PTEs are present before modifying anything.
+    let mut phys_list = [0u64; MMAP_MAX_PAGES as usize];
+    let mut pte_addresses = [0u64; MMAP_MAX_PAGES as usize];
+    for index in 0..pages {
+        let va = addr + index * FRAME_SIZE;
+        let pte_address = user_pte_address(pt, va);
+        let pte = read_phys_u64(pte_address).ok_or(SyscallError::Io)?;
+        if pte & PTE_PRESENT == 0 {
+            return Err(SyscallError::InvalidArgument);
+        }
+        phys_list[index as usize] = pte & PTE_ADDR_MASK;
+        pte_addresses[index as usize] = pte_address;
+    }
+    // SAFETY: syscall handler context, interrupts disabled, single core.
+    unsafe {
+        let sched = &mut *(&raw mut SCHEDULER);
+        let slot = sched.current;
+        let process = &mut sched.processes[slot];
+        for index in 0..pages {
+            let va = addr + index * FRAME_SIZE;
+            let phys = phys_list[index as usize];
+            if !write_phys_u64(pte_addresses[index as usize], 0) {
+                return Err(SyscallError::Io);
+            }
+            invlpg(va);
+            // Drop the frame from the process ownership list (order within
+            // the list does not matter; reclaim frees everything listed).
+            let mut found = false;
+            let mut position = 0usize;
+            let count = usize::from(process.frame_count);
+            while position < count {
+                if process.frames[position] == phys {
+                    process.frames[position] = process.frames[count - 1];
+                    process.frame_count -= 1;
+                    found = true;
+                    break;
+                }
+                position += 1;
+            }
+            if !found {
+                return Err(SyscallError::Io);
+            }
+            if !free_frame(phys) {
+                return Err(SyscallError::Io);
+            }
+        }
+    }
+    Ok(0)
+}
 
 /// Embedded static `ET_EXEC` x86-64 user ELFs built by `build.sh`.
 const EMBEDDED_USER_ELF_2: &[u8] = include_bytes!("../build/user-hello.elf");
@@ -2369,6 +3149,9 @@ struct SchedulerState {
     wait_waiter: usize,
     wait_child: usize,
     wait_seq: u64,
+    /// Absolute PIT tick deadline of the active blocked wait
+    /// (M9 timeout expiry).
+    wait_deadline_ticks: u64,
 }
 
 static mut SCHEDULER: SchedulerState = SchedulerState {
@@ -2378,6 +3161,7 @@ static mut SCHEDULER: SchedulerState = SchedulerState {
     wait_waiter: 0,
     wait_child: 0,
     wait_seq: 0,
+    wait_deadline_ticks: 0,
 };
 
 fn log_sched_switch(from: u64, to: u64, reason: &[u8]) {
@@ -2622,10 +3406,10 @@ fn load_process(pid: u64, bytes: &'static [u8]) -> Result<Process, &'static [u8]
 
     let mut context = [0u64; 20];
     context[15] = entry_va;
-    context[16] = 0x1B; // user code selector (0x18 | RPL 3)
+    context[16] = 0x23; // user code selector (GDT index 4, 0x23)
     context[17] = 0x202; // IF=1, reserved bit 1
     context[18] = USER_STACK_TOP;
-    context[19] = 0x23; // user data selector (0x20 | RPL 3)
+    context[19] = 0x1B; // user data selector (GDT index 3, 0x1B)
 
     let process = Process {
         state: ProcessState::Ready,
@@ -2783,6 +3567,71 @@ fn scheduler_timer_preempt(frame: *mut u64) {
     load_irq_frame_context(frame, &to_context);
 }
 
+/// Wakes a blocked `wait` whose timeout expired (M9): resumes the waiter
+/// with `ETIMEDOUT` and preempts the interrupted ring-3 context.
+///
+/// Called from the IRQ0 tick path with `frame` pointing at the 21-qword IRQ
+/// frame of the interrupted ring-3 process (the wait target still running).
+fn scheduler_wait_timeout_check(frame: *mut u64) {
+    // SAFETY: single-core kernel inside the IRQ handler (IF=0).
+    let sched = unsafe { &mut *(&raw mut SCHEDULER) };
+    if !sched.wait_active {
+        return;
+    }
+    if TICKS.load(Ordering::Relaxed) < sched.wait_deadline_ticks {
+        return;
+    }
+    let waiter_slot = sched.wait_waiter;
+    let child_slot = sched.wait_child;
+    let seq = sched.wait_seq;
+    if waiter_slot >= MAX_PROCESSES
+        || child_slot >= MAX_PROCESSES
+        || sched.processes[waiter_slot].state != ProcessState::Waiting
+    {
+        return;
+    }
+    let current_slot = sched.current;
+    if current_slot >= MAX_PROCESSES
+        || sched.processes[current_slot].state != ProcessState::Running
+    {
+        return;
+    }
+    // The interrupted frame must be a ring-3 context of the running child.
+    // SAFETY: frame points at the 21-qword IRQ frame; slot 17 holds CS.
+    let cs = unsafe { *frame.add(17) };
+    if cs & 3 != 3 {
+        return;
+    }
+    let current_pid = sched.processes[current_slot].pid;
+    let waiter_pid = sched.processes[waiter_slot].pid;
+    let child_pid = sched.processes[child_slot].pid;
+    let waiter_cr3 = sched.processes[waiter_slot].cr3;
+    let waiter_kstack = sched.processes[waiter_slot].kstack_top;
+    let mut waiter_context = sched.processes[waiter_slot].context;
+    // The deferred wait frame was saved with RAX = 0 (success); overwrite it
+    // with the timeout result before resuming the waiter.
+    waiter_context[14] = SyscallError::TimedOut.code() as u64;
+    sched.wait_active = false;
+    // Frame is the live 21-qword IRQ frame of the interrupted child.
+    save_irq_frame_context(frame, &mut sched.processes[current_slot].context);
+    sched.processes[current_slot].state = ProcessState::Ready;
+    sched.processes[waiter_slot].state = ProcessState::Running;
+    sched.current = waiter_slot;
+    CURRENT_PID.store(waiter_pid, Ordering::Relaxed);
+    set_kernel_stack(waiter_kstack);
+    log_sched_switch(current_pid, waiter_pid, b"timeout");
+    switch_address_space(waiter_cr3);
+    log_cr3_switch(waiter_pid, waiter_cr3);
+    serial_write(b"ALPHEX_WAIT_TIMEOUT waiter=");
+    serial_write_dec(waiter_pid);
+    serial_write(b" child=");
+    serial_write_dec(child_pid);
+    serial_write(b"\n");
+    log_syscall_return(seq, 9, SyscallError::TimedOut.code());
+    // Frame is the live 21-qword IRQ frame being rewritten in place.
+    load_irq_frame_context(frame, &waiter_context);
+}
+
 /// Handles a cooperative `yield` from the current process. Saves its live
 /// context and switches to the next Ready process in round-robin order.
 fn scheduler_yield(frame: *mut u64) {
@@ -2901,6 +3750,12 @@ fn scheduler_wait(
             sched.wait_waiter = caller_slot;
             sched.wait_child = target_slot;
             sched.wait_seq = seq;
+            // M9: enforce the caller's timeout. At least one full tick is
+            // always granted so `wait(pid, 1)` cannot expire before the
+            // caller has actually blocked.
+            let ticks_due = (u64::from(timeout_ms) * PIT_TICKS_PER_SECOND + 999) / 1000;
+            let ticks_due = ticks_due.max(1);
+            sched.wait_deadline_ticks = TICKS.load(Ordering::Relaxed).saturating_add(ticks_due);
             let child_pid = sched.processes[target_slot].pid;
             let child_cr3 = sched.processes[target_slot].cr3;
             let child_context = sched.processes[target_slot].context;
@@ -3195,13 +4050,22 @@ fn dispatch_syscall(call: Syscall) -> Result<u64, SyscallError> {
             Ok(0)
         }
         Syscall::GetPid => Ok(CURRENT_PID.load(Ordering::Relaxed)),
-        Syscall::IpcSend { .. }
-        | Syscall::IpcRecv { .. }
-        | Syscall::CapGrant { .. }
-        | Syscall::CapRevoke { .. }
-        | Syscall::CapQuery { .. }
-        | Syscall::Mmap { .. }
-        | Syscall::Munmap { .. } => Err(SyscallError::NotImplemented),
+        Syscall::IpcSend { channel, ptr, len } => ipc_send(channel, ptr, len),
+        Syscall::IpcRecv { channel, ptr, len } => ipc_recv(channel, ptr, len),
+        Syscall::CapGrant {
+            task,
+            capability,
+            rights,
+        } => cap_grant(task, capability, rights),
+        Syscall::CapRevoke { task, handle } => cap_revoke(task, handle),
+        Syscall::CapQuery { handle } => cap_query(handle),
+        Syscall::Mmap {
+            addr_hint,
+            len,
+            prot,
+            flags,
+        } => mmap_anon(addr_hint, len, prot, flags),
+        Syscall::Munmap { addr, len } => munmap_range(addr, len),
         Syscall::Clock { kind, out_ptr } => match kind {
             ClockKind::Monotonic | ClockKind::Boottime => {
                 let ticks = TICKS.load(Ordering::Relaxed);
@@ -3349,6 +4213,146 @@ pub unsafe extern "C" fn alphex_syscall_handler(frame: *mut u64) {
 }
 
 // ---------------------------------------------------------------------------
+// ACPI table discovery and parsing (M9)
+// ---------------------------------------------------------------------------
+
+/// Maximum ACPI table length read through the identity map (bounded).
+const ACPI_MAX_TABLE_BYTES: usize = 64 * 1024;
+
+/// Returns a bounded read-only slice of identity-mapped physical memory.
+fn phys_slice(addr: u64, max_len: usize) -> Option<&'static [u8]> {
+    if addr == 0 || addr >= IDENTITY_MAP_LIMIT {
+        return None;
+    }
+    let available = (IDENTITY_MAP_LIMIT - addr).min(max_len as u64) as usize;
+    if available == 0 {
+        return None;
+    }
+    // SAFETY: the first 1 GiB is identity mapped by the boot page tables and
+    // `available` is clamped inside that mapping.
+    Some(unsafe { core::slice::from_raw_parts(addr as *const u8, available) })
+}
+
+/// Parses an RSDP candidate at `addr`, if the signature/checksum validate.
+fn try_rsdp(addr: u64) -> Option<acpi::Rsdp> {
+    let bytes = phys_slice(addr, 36)?;
+    acpi::parse_rsdp(bytes).ok()
+}
+
+/// Finds and validates the ACPI RSDP in the EBDA or the BIOS ROM area.
+fn find_rsdp() -> Option<acpi::Rsdp> {
+    // EBDA segment pointer at physical 0x40E (16-bit real-mode segment).
+    if let Some(ptr) = phys_slice(0x40E, 2) {
+        let segment = u16::from_le_bytes([ptr[0], ptr[1]]);
+        let ebda = u64::from(segment) << 4;
+        if (0x8_0000..0xA_0000).contains(&ebda) {
+            let mut addr = ebda;
+            while addr < ebda + 1024 {
+                if let Some(rsdp) = try_rsdp(addr) {
+                    return Some(rsdp);
+                }
+                addr += 16;
+            }
+        }
+    }
+    let mut addr = 0xE_0000u64;
+    while addr < 0x10_0000 {
+        if let Some(rsdp) = try_rsdp(addr) {
+            return Some(rsdp);
+        }
+        addr += 16;
+    }
+    None
+}
+
+/// Reports an unrecoverable ACPI failure and halts (fail-closed).
+fn acpi_boot_fail(tag: &[u8]) -> ! {
+    serial_write(b"ALPHEX_ACPI_FAIL ");
+    serial_write(tag);
+    serial_write(b"\n");
+    serial_write(b"ALPHEX_KERNEL_PANIC\n");
+    halt_forever();
+}
+
+/// Parses the real ACPI tables at boot and emits `ALPHEX_ACPI_OK`. Validates
+/// the RSDP, RSDT/XSDT checksums and pointers, and the MADT checksum/entries
+/// through the safe `alphex-platform::acpi` parser. Fails closed on any
+/// malformed or missing table.
+fn acpi_boot_init() {
+    let Some(rsdp) = find_rsdp() else {
+        acpi_boot_fail(b"rsdp");
+    };
+    let (sdt_addr, use_xsdt) = match (rsdp.revision, rsdp.xsdt_address) {
+        (2, Some(xsdt)) if xsdt != 0 => (xsdt, true),
+        _ => (u64::from(rsdp.rsdt_address), false),
+    };
+    let Some(sdt_bytes) = phys_slice(sdt_addr, ACPI_MAX_TABLE_BYTES) else {
+        acpi_boot_fail(b"sdt-slice");
+    };
+    let parsed = if use_xsdt {
+        acpi::parse_xsdt(sdt_bytes)
+    } else {
+        acpi::parse_rsdt(sdt_bytes)
+    };
+    let Ok(table) = parsed else {
+        acpi_boot_fail(b"sdt-parse");
+    };
+    let table_count = table.entry_count();
+    for addr in table.addresses() {
+        let Some(header) = phys_slice(addr, acpi::SDT_HEADER_LEN) else {
+            acpi_boot_fail(b"hdr-slice");
+        };
+        if header.len() < acpi::SDT_HEADER_LEN {
+            acpi_boot_fail(b"hdr-short");
+        }
+        if &header[0..4] != acpi::SIG_MADT.as_slice() {
+            continue;
+        }
+        let Some(madt_bytes) = phys_slice(addr, ACPI_MAX_TABLE_BYTES) else {
+            acpi_boot_fail(b"madt-slice");
+        };
+        let madt = match acpi::parse_madt(madt_bytes) {
+            Ok(madt) => madt,
+            Err(err) => {
+                let tag: &[u8] = match err {
+                    acpi::AcpiError::TooShort => b"madt-tooshort",
+                    acpi::AcpiError::BadSignature => b"madt-sig",
+                    acpi::AcpiError::BadChecksum => b"madt-checksum",
+                    acpi::AcpiError::UnsupportedRevision => b"madt-rev",
+                    acpi::AcpiError::InvalidLength => b"madt-len",
+                    acpi::AcpiError::InvalidAddress => b"madt-addr",
+                    acpi::AcpiError::InvalidEntryLength => b"madt-entrylen",
+                    acpi::AcpiError::EntryOutOfBounds => b"madt-entrybounds",
+                    acpi::AcpiError::Truncated => b"madt-trunc",
+                    acpi::AcpiError::MalformedEntry => b"madt-malformed",
+                    acpi::AcpiError::DuplicateEntry => b"madt-dup",
+                    acpi::AcpiError::Overflow => b"madt-overflow",
+                };
+                acpi_boot_fail(tag);
+            }
+        };
+        let header = madt.header();
+        let mut cpus = 0u64;
+        for (_uid, _apic_id, flags) in madt.processors() {
+            if flags & 1 != 0 {
+                cpus += 1;
+            }
+        }
+        serial_write(b"ALPHEX_ACPI_OK rev=");
+        serial_write_dec(u64::from(rsdp.revision));
+        serial_write(b" tables=");
+        serial_write_dec(table_count as u64);
+        serial_write(b" lapic=0x");
+        serial_write_hex(u64::from(header.lapic_address));
+        serial_write(b" cpus=");
+        serial_write_dec(cpus);
+        serial_write(b"\n");
+        return;
+    }
+    acpi_boot_fail(b"no-madt");
+}
+
+// ---------------------------------------------------------------------------
 // Kernel entry and panic
 // ---------------------------------------------------------------------------
 
@@ -3360,6 +4364,9 @@ pub extern "C" fn alphex_kmain(multiboot_magic: u64, multiboot_info: u64) -> ! {
     unsafe { gdt_init() };
     // SAFETY: called once after GDT is active; interrupts remain disabled.
     unsafe { idt_init() };
+    // M9: install the `syscall`/`sysret` MSR fast entry path (single-core,
+    // interrupts disabled).
+    syscall_msr_init();
 
     // Echo the multiboot handoff values so a real boot log shows the loader
     // state that reached the 64-bit kernel.
@@ -3421,6 +4428,11 @@ pub extern "C" fn alphex_kmain(multiboot_magic: u64, multiboot_info: u64) -> ! {
         serial_write(b"ALPHEX_KERNEL_PANIC\n");
         halt_forever();
     }
+
+    // M9: parse the firmware ACPI tables (fail-closed) and install the boot
+    // capability tables before any ring-3 code can issue IPC/capability calls.
+    acpi_boot_init();
+    ipc_capability_init();
 
     breakpoint_probe_test();
 

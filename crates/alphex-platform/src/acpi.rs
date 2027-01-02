@@ -414,8 +414,8 @@ impl Iterator for MadtEntries<'_> {
             }
             1 => {
                 let id = *chunk.get(2)?;
-                let gsi_base = read_u32(chunk, 4)?;
-                let address = read_u32(chunk, 8)?;
+                let address = read_u32(chunk, 4)?;
+                let gsi_base = read_u32(chunk, 8)?;
                 MadtEntry::IoApic {
                     id,
                     gsi_base,
@@ -542,7 +542,7 @@ pub fn parse_madt(bytes: &[u8]) -> Result<Madt<'_>, AcpiError> {
                 }
                 let id = *chunk.get(2).ok_or(AcpiError::Truncated)?;
                 let reserved = *chunk.get(3).ok_or(AcpiError::Truncated)?;
-                let address = read_u32(chunk, 8).ok_or(AcpiError::Truncated)?;
+                let address = read_u32(chunk, 4).ok_or(AcpiError::Truncated)?;
                 if reserved != 0 || address == 0 {
                     return Err(AcpiError::MalformedEntry);
                 }
@@ -671,8 +671,8 @@ mod tests {
         e[1] = 12;
         e[2] = id;
         e[3] = 0;
-        e[4..8].copy_from_slice(&gsi_base.to_le_bytes());
-        e[8..12].copy_from_slice(&address.to_le_bytes());
+        e[4..8].copy_from_slice(&address.to_le_bytes());
+        e[8..12].copy_from_slice(&gsi_base.to_le_bytes());
         e
     }
 
