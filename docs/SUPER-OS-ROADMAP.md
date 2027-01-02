@@ -326,7 +326,15 @@ until evidence exists.
 - **Legal/licensing:** review every reused component (Linux drivers, Mesa,
   Wine, firmware blobs, model licenses) before integration.
 
-## 10. Decision requested
+## 10. Execution pilot
+
+A realistic 7-session (about 1–2 hours per session) pilot sprint is described
+in [`SPRINT-7DAY-A-B.md`](SPRINT-7DAY-A-B.md), with the dual-track decision
+recorded in [`adr/0004-dual-track-product-strategy.md`](adr/0004-dual-track-product-strategy.md).
+It produces groundwork and small verified increments, not a finished
+high-end OS.
+
+## 11. Decision requested
 
 Choose the goal order explicitly:
 
